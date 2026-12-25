@@ -589,6 +589,7 @@ const doc = {
     glass: { color: '#a9c8d6', opacity: 0.28 }, screen: { color: '#6fa8c9', glow: 0.7 }, bulb: { color: '#ffe2a0', glow: 1.6 },
     clip: { color: '#ff00ff', hidden: true },
   },
+  driveway: [22, 1, -4], // where you hear Mom pull in
   brushes, decor, ladders, jumpPads, spawns, pickups, chores, stashes, doors: [], fixtures: [],
   waypoints: { autoLink: { maxDistance: 8.2, maxStepUp: 0.6, requireLineOfSight: true, eyeHeight: 0.9, bodyRadius: 0.4 }, nodes: [], links: [] },
 };

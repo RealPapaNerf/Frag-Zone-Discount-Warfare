@@ -2,6 +2,8 @@ import { loadContent, browserReader, acceptMap } from './data/Content.js';
 import { libraryUrl, fetchArenas } from './data/MapLibrary.js';
 import { Game } from './client/Game.js';
 import { Menu } from './client/hud/Menu.js';
+import { ControlsMenu } from './client/hud/ControlsMenu.js';
+import { saveControls } from './client/controls.js';
 import { Splash } from './client/hud/Splash.js';
 import { BootProgress } from './client/BootProgress.js';
 import { PeerHost } from './client/PeerHost.js';
@@ -10,6 +12,8 @@ import { normaliseRoom } from './net/roomName.js';
 
 const canvas = document.getElementById('game');
 const hudRoot = document.getElementById('hud');
+const touchRoot = document.getElementById('touch');
+const controlsRoot = document.getElementById('controls');
 const menuRoot = document.getElementById('menu');
 const splashRoot = document.getElementById('splash');
 const loadingRoot = document.getElementById('loading');
@@ -158,7 +162,7 @@ async function boot() {
     }
 
     game = await progress.run('Creating WebGL renderer', () =>
-      new Game({ canvas, hudRoot, content }));
+      new Game({ canvas, hudRoot, touchRoot, content }));
 
     menu = await progress.run('Building lobby', () =>
       new Menu(menuRoot, content));
@@ -246,6 +250,10 @@ async function boot() {
     console.info(`[frag-zone] match start\n${matchProgress.summary()}`);
     matchProgress.finish();
   };
+  const controlsMenu = new ControlsMenu(controlsRoot, game.input.controls);
+  controlsMenu.onChange = (controls) => { game.setControls(controls); saveControls(controls); };
+  controlsMenu.onEditLayout = () => game.touch.edit();
+  menu.onControls = () => controlsMenu.show();
   menu.onResume = () => { menu.hide(); game.resume(); };
   menu.onQuit = () => { game.stop(); leaveRoom(); menu.setNetStatus(''); menu.show('lobby'); };
   game.onPauseChange = (paused) => { if (paused) menu.show('paused'); };

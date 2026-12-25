@@ -110,7 +110,8 @@ cheap. Positions are centres; sizes are full extents. Y is up, metres.
 `chores` and `stashes` make a map playable in Mom Comes Home. A chore is
 `{id, name, verb, points, secPerSpot, spots: [[x,y,z], ...]}`; exactly one should
 have `punishment: true`. A stash is `{id, name, pos}`. Supply at least one fewer
-ordinary chores than the most players you expect.
+ordinary chores than the most players you expect. `driveway: [x, y, z]` is where you
+hear her pull in.
 
 `tools/make-old-yard-map.mjs` is the worked example of all of it.
 

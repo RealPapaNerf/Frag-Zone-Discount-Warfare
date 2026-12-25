@@ -16,6 +16,7 @@ export class Menu {
     this.onStart = () => {};
     this.onResume = () => {};
     this.onQuit = () => {};
+    this.onControls = () => {};
 
     const defaults = content.manifest.defaults;
     const identity = loadIdentity();
@@ -216,10 +217,12 @@ export class Menu {
         <div class="menu-actions">
           <button id="m-start" class="primary">FIGHT</button>
           <button id="m-resume" class="ghost" hidden>RESUME</button>
+          <button id="m-controls" class="ghost">CONTROLS</button>
           <button id="m-quit" class="ghost" hidden>LEAVE MATCH</button>
         </div>
 
         <div class="controls-hint">
+          On a phone or tablet, buttons appear on the screen: <b>CONTROLS</b> moves them.<br>
           <b>WASD</b> move · <b>Space</b> jump · <b>Mouse</b> look · <b>Click</b> fire · <b>Right-click</b> aim
           · <b>1-9</b> or <b>wheel</b> weapons · <b>R</b> reload · <b>Tab</b> scores · <b>Esc</b> pause
           <br><small>Rocket jump: look at your feet and fire. It hurts less than it should.
@@ -338,6 +341,7 @@ export class Menu {
     $('#m-start').onclick = () => this.onStart(this.settings());
     $('#m-resume').onclick = () => this.onResume();
     $('#m-quit').onclick = () => this.onQuit();
+    $('#m-controls').onclick = () => this.onControls();
     this.startButton = $('#m-start');
     this.resumeButton = $('#m-resume');
     this.quitButton = $('#m-quit');

@@ -2,6 +2,9 @@ import { Renderer } from '../render/Renderer.js';
 import { preloadCharacterModel } from '../render/CharacterModel.js';
 import { preloadWeaponModels } from '../render/WeaponModels.js';
 import { Input } from './Input.js';
+import { TouchControls } from './TouchControls.js';
+import { AutoFire, enemyUnderCrosshair } from './AutoFire.js';
+import { Sound } from './Sound.js';
 import { HUD } from './hud/HUD.js';
 import { LocalHost } from './LocalHost.js';
 import { BootProgress } from './BootProgress.js';
@@ -13,7 +16,7 @@ import { BootProgress } from './BootProgress.js';
  * a PeerHost is the whole of what milestone 2 has to change here.
  */
 export class Game {
-  constructor({ canvas, hudRoot, content }) {
+  constructor({ canvas, hudRoot, touchRoot, content }) {
     this.content = content;
     this.canvas = canvas;
     this.renderer = new Renderer(canvas, { quality: 'medium' });
@@ -26,6 +29,21 @@ export class Game {
     hudRoot.hidden = true;
     this.input = new Input(canvas);
     this.input.onPause = () => this.#onPointerLost();
+    this.touch = new TouchControls(touchRoot, this.input);
+    this.touch.onPause = () => this.#onPointerLost();
+    this.touch.onRematch = () => this.restart();
+    this.trigger = new AutoFire();
+    this.sound = new Sound(this.input.controls.volume);
+    // Whatever you last pointed with is what you are playing with. A laptop with
+    // a touch screen should not get thumb buttons because it could have them.
+    this.lastPointer = window.matchMedia?.('(pointer: coarse)').matches ? 'touch' : 'mouse';
+    this._onPointer = (e) => { this.lastPointer = e.pointerType === 'touch' ? 'touch' : 'mouse'; };
+    window.addEventListener('pointerdown', this._onPointer, true);
+    // A phone call or a glance at a message: nothing unlocks a pointer for us.
+    this._onHidden = () => {
+      if (document.hidden && this.input.touchMode && !this.paused) this.#onPointerLost();
+    };
+    document.addEventListener('visibilitychange', this._onHidden);
 
     this.host = null;
     this.running = false;
@@ -52,6 +70,7 @@ export class Game {
    */
   async start(settings, progress = BootProgress.silent(), host = null) {
     this.settings = settings;
+    this.sound.unlock(); // first, while the tap that started this still counts
 
     this.host = host ?? await progress.run('Building world and nav graph', () =>
       new LocalHost({ content: this.content, ...settings }));
@@ -65,6 +84,8 @@ export class Game {
       this.renderer.loadArena(mapDoc, this.host.arena, this.content));
 
     this.headScale = this.host.rules.headScale;
+    this.mapDoc = mapDoc;
+    if (this.host.snapshot().mom) await progress.run('Starting the Suburban', () => this.sound.prepareMom());
 
     this.snapshot = this.host.snapshot();
     // Face the way we were spawned. Read off the snapshot rather than out of
@@ -87,14 +108,15 @@ export class Game {
     this.running = true;
     this.paused = false;
     this.lastFrame = performance.now();
-    this.input.requestLock();
+    this.#takeControl();
     requestAnimationFrame(this.#frame);
   }
 
   stop() {
     this.running = false;
     this.hudRoot.hidden = true;
-    this.input.releaseLock();
+    this.sound.stop();
+    this.#letGo();
     this.renderer.clearArena();
     this.host = null;
   }
@@ -102,6 +124,8 @@ export class Game {
   #onPointerLost() {
     if (!this.running) return;
     this.paused = true;
+    this.sound.pause();
+    this.#letGo();
     this.onPauseChange(true);
   }
 
@@ -109,7 +133,58 @@ export class Game {
     this.paused = false;
     this.onPauseChange(false);
     this.lastFrame = performance.now();
-    this.input.requestLock();
+    this.sound.unlock();
+    this.#takeControl();
+  }
+
+  /** Mouse gets captured; thumbs get their buttons and as much screen as we can. */
+  #takeControl() {
+    const touch = this.lastPointer === 'touch';
+    this.input.touchMode = touch;
+    this.hud.touch = touch;
+    document.body.classList.toggle('touch-play', touch);
+    this.touch.setVisible(touch);
+    this.trigger.reset();
+    this.input.autoFire = false;
+    if (!touch) { this.input.requestLock(); return; }
+    // iPhones allow neither, and the game is fine without.
+    document.documentElement.requestFullscreen?.({ navigationUI: 'hide' })
+      .then(() => screen.orientation?.lock?.('landscape')).catch(() => {});
+  }
+
+  #letGo() {
+    this.input.touchMode = false;
+    this.input.autoFire = false;
+    this.touch.setVisible(false);
+    this.input.releaseLock();
+  }
+
+  /** New settings from the CONTROLS screen. */
+  setControls(controls) {
+    this.input.controls = controls;
+    this.sound.setVolume(controls.volume);
+    this.touch.layout();
+  }
+
+  /**
+   * Auto-fire is for thumbs, which are already busy. It holds off while Mom is
+   * home, because a gunshot gets you grounded and it would not be your idea.
+   */
+  #autoFire(dt) {
+    const mode = this.input.controls.autoFire;
+    const me = this.snapshot.actors.find((a) => a.id === this.host.localActorId);
+    const byId = (id) => this.host.weaponById?.(id) ?? this.content.weapons[id];
+    this.input.carry(me?.loadout ?? [], me?.weapon, byId);
+    const allowed = this.input.touchMode && this.eye && me?.alive && mode !== 'off'
+      && (mode === 'always' || this.input.aiming)
+      && this.snapshot.match?.state === 'active' && this.snapshot.mom?.phase !== 'home';
+    const weapon = me ? byId(me.weapon) : null;
+    const target = allowed ? enemyUnderCrosshair({
+      snapshot: this.snapshot, localId: me.id, weapon, arena: this.host.arena,
+      eye: this.eye, yaw: this.input.yaw, pitch: this.input.pitch, characters: this.content.characters,
+    }) : null;
+    this.input.autoFire = !!allowed && this.trigger.step(dt, !!target, weapon, me.charge);
+    this.hud.setOnTarget(!!target);
   }
 
   #frame = (now) => {
@@ -120,6 +195,7 @@ export class Game {
     this.lastFrame = now;
     if (this.paused) return;
 
+    this.#autoFire(dt);
     const command = this.input.takeCommand();
     this.host.sendCommand(command);
     this.host.update(dt);
@@ -178,10 +254,13 @@ export class Game {
       }
       : { x: 0, y: 2, z: 0 };
 
+    this.eye = pos;
+    this.sound.followMom(this.snapshot, { position: pos, yaw: this.input.yaw }, this.mapDoc.driveway);
+
     // A touch of FOV with speed, the classic sense-of-pace trick. Aiming
     // pulls it in hard, and the ease is what sells the movement — snapping
     // the FOV reads as a glitch rather than a rifle coming up.
-    const aiming = !!this.input.aim && this.input.locked;
+    const { aiming } = this.input;
     // A weapon may bring its own sight picture; a scope zooms harder than
     // the generic 52 ever should.
     const adsFov = weapon?.view?.adsFov ?? 52;
@@ -201,6 +280,13 @@ export class Game {
 
     this.hud.update(this.snapshot, this.host.localActorId, weapon, now);
     this.hud.updateMom(this.snapshot, this.host.localActorId, this.host.arena.doc);
+    const over = this.snapshot.match.state === 'over';
+    const hosting = !('connected' in this.host); // a guest cannot restart the match
+    if (this.input.touchMode) {
+      this.touch.update({
+        me, weapons: (id) => this.content.weapons[id], canRematch: over && hosting, useReady: this.hud.useReady,
+      });
+    }
     this.hud.setScoreboardVisible(
       this.input.scoreboardHeld || this.snapshot.match.state === 'over',
       this.snapshot, this.host.localActorId,
@@ -210,7 +296,7 @@ export class Game {
       const winner = this.snapshot.match.standings[0];
       this.hud.setMessage(
         `<strong>${winner?.id === this.host.localActorId ? 'YOU WIN' : `${winner?.name ?? '—'} WINS`}</strong>`
-        + '<small>press R for a rematch</small>', 'big');
+        + (this.input.touchMode ? '' : '<small>press R for a rematch</small>'), 'big');
     } else if (me && !me.alive) {
       const wait = Math.max(0, me.respawnAt - this.snapshot.time);
       this.hud.setMessage(`<strong>RESPAWNING</strong><small>${wait.toFixed(1)}s</small>`);
@@ -317,6 +403,9 @@ export class Game {
   dispose() {
     this.running = false;
     window.removeEventListener('resize', this._onResize);
+    window.removeEventListener('pointerdown', this._onPointer, true);
+    document.removeEventListener('visibilitychange', this._onHidden);
+    this.touch.dispose();
     this.input.dispose();
     this.renderer.dispose();
   }

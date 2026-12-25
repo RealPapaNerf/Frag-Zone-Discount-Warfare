@@ -246,6 +246,7 @@ export class Actor {
       grounded: this.grounded,
       aiming: this.aiming,
       weapon: this.weaponId,
+      loadout: [...this.loadout],
       ammo: this.ammo[this.weaponId] ?? 0,
       mag: this.mag[this.weaponId] ?? 0,
       // Tested against the reload itself rather than optional-chaining to

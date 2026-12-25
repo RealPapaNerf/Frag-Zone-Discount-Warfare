@@ -1,3 +1,4 @@
+import { mergeCommand, markTaken } from '../engine/net/commands.js';
 import { LocalHost } from './LocalHost.js';
 import * as P from '../net/protocol.js';
 
@@ -72,7 +73,7 @@ export class PeerHost extends LocalHost {
 
       if (message.t === P.T.cmd) {
         const command = P.sanitizeCommand(message.c);
-        if (command) peer.pending = command;
+        if (command) peer.pending = mergeCommand(peer.pending, command);
       } else if (message.t === P.T.claims) {
         peer.claims.push(...P.sanitizeClaims(message.claims));
       } else if (message.t === P.T.bye) {
@@ -154,9 +155,8 @@ export class PeerHost extends LocalHost {
     super.applyPendingCommands();
     for (const [actorId, peer] of this.peers) {
       if (!peer.pending) continue;
-      this.world.setCommand(actorId, peer.pending);
-      peer.pending.weaponSlot = null;
-      peer.pending.switchDelta = 0;
+      this.world.setCommand(actorId, { ...peer.pending });
+      markTaken(peer.pending);
     }
   }
 

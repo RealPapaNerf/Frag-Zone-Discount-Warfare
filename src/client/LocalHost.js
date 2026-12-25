@@ -1,3 +1,4 @@
+import { mergeCommand, markTaken } from '../engine/net/commands.js';
 import { Host } from '../engine/net/Host.js';
 import { World, TICK_DT } from '../engine/sim/World.js';
 import { Bot } from '../engine/ai/Bot.js';
@@ -60,7 +61,7 @@ export class LocalHost extends Host {
   get arena() { return this.world.arena; }
 
   sendCommand(command) {
-    this.pendingCommand = command;
+    this.pendingCommand = mergeCommand(this.pendingCommand, command);
   }
 
   sendHitClaims(claims) {
@@ -81,9 +82,8 @@ export class LocalHost extends Host {
    */
   applyPendingCommands() {
     if (!this.pendingCommand) return;
-    this.world.setCommand(this.localId, this.pendingCommand);
-    this.pendingCommand.weaponSlot = null;
-    this.pendingCommand.switchDelta = 0;
+    this.world.setCommand(this.localId, { ...this.pendingCommand }); // a copy: the next line blanks ours
+    markTaken(this.pendingCommand);
   }
 
   /**

@@ -686,3 +686,112 @@ button[hidden] { display: none; }
 }
 .mom-prompt.show { display: block; }
 .mom-prompt i { display: block; height: 4px; margin-top: 5px; background: #8be36b; transform-origin: left; }
+
+/* ---------- touch controls ---------- */
+
+.crosshair.on-target span { background: var(--bad); }
+
+#touch { position: fixed; inset: 0; z-index: 5; }
+#touch.editing { z-index: 30; background: #4a4f55; }
+.t-area {
+  position: absolute;
+  top: env(safe-area-inset-top); bottom: env(safe-area-inset-bottom);
+  left: env(safe-area-inset-left); right: env(safe-area-inset-right);
+  touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+}
+.t-btn {
+  position: absolute; width: var(--size); height: var(--size);
+  transform: translate(-50%, -50%);
+  display: grid; place-items: center;
+  border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.35);
+  background: rgba(14, 18, 24, 0.62); color: #fff;
+}
+.t-btn svg { width: 56%; height: 56%; pointer-events: none; }
+.t-btn.on { background: rgba(54, 224, 255, 0.42); border-color: var(--accent); }
+.t-fire, .t-fireLeft { border-color: #ffd34d; color: #ffe9a3; }
+.t-use.ready { border-color: var(--good); background: rgba(126, 224, 138, 0.45); }
+.t-btn.t-off, #touch:not(.editing) .t-btn.t-none { display: none; }
+.t-knob { position: absolute; width: 42%; height: 42%; border-radius: 50%; background: rgba(255, 255, 255, 0.42); pointer-events: none; }
+.t-lock { position: absolute; top: -26%; width: 0; border: calc(var(--size) * 0.07) solid transparent; border-bottom-color: rgba(255, 255, 255, 0.45); pointer-events: none; }
+.t-stick.running .t-lock { border-bottom-color: var(--good); }
+.t-weapons { width: auto; border: 0; border-radius: 0; background: none; display: flex; gap: calc(var(--size) * 0.12); }
+.t-weapons.on { background: none; }
+.t-card {
+  height: var(--size); max-width: calc(var(--size) * 2.3); min-width: calc(var(--size) * 1.5);
+  padding: 0 calc(var(--size) * 0.16); display: grid; place-items: center; text-align: center;
+  font-size: calc(var(--size) * 0.25); line-height: 1.1; overflow: hidden;
+  background: rgba(14, 18, 24, 0.62); border: 2px solid rgba(255, 255, 255, 0.25); border-radius: 4px;
+}
+.t-card.held { border-color: #ffd34d; background: rgba(60, 66, 74, 0.85); }
+.t-rematch { position: absolute; left: 50%; top: 62%; transform: translateX(-50%); padding: 14px 30px; background: #1b7f9c; }
+.t-rotate { display: none; }
+@media (orientation: portrait) {
+  .t-rotate {
+    display: grid; place-items: center; position: absolute; left: 10%; right: 10%; top: 16%;
+    padding: 12px; background: var(--panel); border-radius: 8px; pointer-events: none;
+  }
+}
+
+/* The corners belong to thumbs, so health and ammo come in to the middle. */
+.touch-play .hud-bottom {
+  left: 50%; right: auto; bottom: calc(15vmin + env(safe-area-inset-bottom));
+  transform: translateX(-50%); gap: 36px; align-items: center;
+}
+.touch-play .stat .value { font-size: 26px; }
+.touch-play .stat .label, .touch-play .weapon-name { display: none; }
+.touch-play .kill-feed { top: 17vmin; right: calc(18px + env(safe-area-inset-right)); font-size: 11px; }
+.touch-play .mom-panel { top: 82px; }
+.touch-play .mom-line { font-size: 17px; }
+.touch-play .mom-todo { font-size: 12px; }
+
+/* Arranging the buttons. */
+#touch.editing .t-area::before, #touch.editing .t-area::after { content: ''; position: absolute; background: rgba(255, 255, 255, 0.25); }
+#touch.editing .t-area::before { left: 50%; top: 0; bottom: 0; width: 1px; }
+#touch.editing .t-area::after { top: 50%; left: 0; right: 0; height: 1px; }
+.t-btn.picked { border-color: #ffd34d; box-shadow: 0 0 0 3px rgba(255, 211, 77, 0.5); z-index: 1; }
+.t-weapons.picked { outline: 2px solid #ffd34d; box-shadow: none; }
+.t-panel { position: absolute; top: 0; left: 50%; transform: translateX(-50%); width: min(400px, 60vw); z-index: 2; text-align: center; }
+.t-panel-body { background: rgba(18, 20, 23, 0.94); padding: 8px; text-align: left; }
+.t-panel.folded .t-panel-body { display: none; }
+.t-panel button { flex: 1; padding: 7px 4px; font-size: 12px; letter-spacing: 1px; border-radius: 3px; }
+.t-row { display: flex; gap: 10px; }
+.t-panel [data-do=cancel] { background: #a7b6e8; color: #101418; }
+.t-panel [data-do=reset] { background: #f07c78; color: #101418; }
+.t-panel [data-do=confirm] { background: #e8f0ff; color: #101418; }
+.t-name { margin: 7px -8px; padding: 4px 10px; background: rgba(255, 255, 255, 0.14); font-size: 13px; font-weight: 700; }
+.t-tools { display: flex; gap: 14px; align-items: center; }
+.t-sliders { flex: 1; font-size: 12px; }
+.t-sliders label { display: block; }
+.t-sliders b { color: #ffd34d; }
+.t-sliders input[type=range] { height: 20px; margin: 0; accent-color: #ffd34d; }
+.t-nudge { display: grid; grid-template-columns: repeat(3, 34px); grid-template-rows: repeat(2, 34px); gap: 3px; }
+.t-nudge button { padding: 0; }
+.t-nudge button:nth-child(1) { grid-area: 1 / 2; }
+.t-nudge button:nth-child(2) { grid-area: 2 / 1; }
+.t-nudge button:nth-child(3) { grid-area: 2 / 3; }
+.t-nudge button:nth-child(4) { grid-area: 2 / 2; }
+.t-panel .t-fold { width: 90px; padding: 3px; background: rgba(18, 20, 23, 0.94); border-top: 0; }
+
+/* ---------- controls screen ---------- */
+
+#controls { position: fixed; inset: 0; z-index: 12; display: grid; place-items: center; background: rgba(6, 9, 14, 0.96); }
+#controls[hidden], #touch[hidden] { display: none; }
+.c-card { padding: 18px 24px; }
+.c-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+.c-head h2 { margin: 0; letter-spacing: 4px; font-size: 20px; }
+.c-head button { flex: none; padding: 10px 26px; }
+.c-field { grid-template-columns: 84px 1fr 42px; }
+.c-field output { width: auto; font-size: 12px; }
+.c-wide { width: 100%; margin-bottom: 12px; }
+.c-gap { margin-top: 14px; }
+.c-keys { display: grid; grid-template-columns: 1fr 1.4fr; gap: 5px 10px; align-items: center; font-size: 13px; }
+.c-keys button { padding: 5px; font-size: 11px; letter-spacing: 1px; }
+.c-keys .waiting { border-color: var(--accent); color: var(--accent); }
+
+/* A phone on its side is not 34px-heading tall. */
+@media (max-height: 480px) {
+  .menu-card { padding: 12px 20px; width: min(760px, 94vw); max-height: 96vh; }
+  .menu-card h1 { font-size: 20px; margin-bottom: 10px; }
+  .menu-card h1 em { display: inline; margin-left: 10px; }
+  .menu-actions { position: sticky; bottom: -12px; margin-top: 10px; padding: 8px 0; background: #0e151e; }
+}

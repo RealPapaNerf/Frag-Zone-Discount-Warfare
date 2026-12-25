@@ -8,7 +8,8 @@
 import { markersFor } from '../../render/MomView.js';
 
 /** What you hear, by seconds left before she is through the door. */
-const ARRIVING = [[3, '“Boys?”'], [6, 'Keys in the lock.'], [10, 'The garage door is going up.'], [Infinity, 'Tires on the gravel.']];
+// Timed to the sound in suburban.js.
+const ARRIVING = [[2.6, '“Boys?”'], [4.7, 'A car door. Keys.'], [6.8, 'The engine is off. Mostly.'], [Infinity, 'You know that muffler. It’s the Suburban.']];
 
 export class HUD {
   constructor(root) {
@@ -105,6 +106,9 @@ export class HUD {
     if (killed) marker.classList.add('kill');
   }
 
+  /** The crosshair turns red when auto-fire has somebody. */
+  setOnTarget(on) { this.el.crosshair.classList.toggle('on-target', on); }
+
   flashDamage() {
     const flash = this.el['damage-flash'];
     flash.classList.remove('show');
@@ -143,13 +147,14 @@ export class HUD {
     const sentence = mom?.grounded.find((g) => g.id === localId);
     const on = !!me && snapshot.match.state === 'active' && !!mom && (!!sentence || !['away', 'gone'].includes(mom.phase));
     panel.classList.toggle('show', on);
-    if (!on) { prompt.classList.remove('show'); return; }
+    if (!on) { prompt.classList.remove('show'); this.useReady = false; return; }
 
-    const left = Math.max(0, Math.ceil((mom.endsAt ?? 0) - snapshot.time));
+    const exact = Math.max(0, (mom.endsAt ?? 0) - snapshot.time);
+    const left = Math.ceil(exact);
     const free = mom.chores.filter((c) => !c.by).length;
     const mine = mom.chores.find((c) => c.by === localId);
     let line = '', todo = '';
-    if (mom.phase === 'warning') line = `${ARRIVING.find(([s]) => left <= s)[1]} ${left}`;
+    if (mom.phase === 'warning') line = `${ARRIVING.find(([s]) => exact <= s)[1]} ${left}`;
     else if (mom.phase === 'home') line = `MOM IS HOME ${left}`;
     else if (mom.phase === 'scramble') line = `“Going to the store. Be good.” ${left}`;
     if (sentence) {
@@ -166,10 +171,11 @@ export class HUD {
       .map((m) => ({ ...m, gap: Math.hypot(m.pos[0] - me.pos.x, m.pos[2] - me.pos.z) + (Math.abs(m.pos[1] - me.pos.y) > 1.6 ? 99 : 0) }))
       .sort((a, b) => a.gap - b.gap)[0];
     const show = near?.gap < 1.9;
+    this.useReady = show && near.label.startsWith('E: ');
     prompt.classList.toggle('show', !!show);
     if (!show) return;
     const progress = near.kind === 'log' ? sentence.progress : near.kind === 'mine' && !mine.done ? mine.progress : null;
-    prompt.innerHTML = escapeHtml(near.label) + (progress === null ? '' : `<i style="transform:scaleX(${progress.toFixed(2)})"></i>`);
+    prompt.innerHTML = escapeHtml(this.touch ? near.label.replace(/^E: /, 'Use: ') : near.label) + (progress === null ? '' : `<i style="transform:scaleX(${progress.toFixed(2)})"></i>`);
   }
 
   #renderKillFeed() {

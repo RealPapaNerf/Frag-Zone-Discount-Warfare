@@ -1,0 +1,136 @@
+/**
+ * Plays the game with thumbs: an emulated phone, real multi-touch, and checks
+ * that each control reaches the simulation. Uses the machine's own GPU.
+ *
+ *   node tools/touch-smoke.mjs
+ */
+import { chromium, devices } from 'playwright';
+import { spawn } from 'node:child_process';
+import { existsSync, mkdirSync } from 'node:fs';
+
+const OUT = 'tmp/touch';
+const PORT = 4181;
+mkdirSync(OUT, { recursive: true });
+const exe = ['/usr/bin/chromium', '/usr/bin/google-chrome'].find(existsSync);
+const server = spawn('npx', ['vite', '--port', String(PORT), '--strictPort'], { detached: true, stdio: 'ignore' });
+const problems = [];
+const check = (ok, what) => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`); if (!ok) problems.push(what); };
+
+try {
+  await new Promise((r) => setTimeout(r, 2500));
+  const browser = await chromium.launch({
+    ...(exe ? { executablePath: exe } : {}),
+    args: ['--use-gl=angle', '--use-angle=gl-egl', '--ignore-gpu-blocklist', '--enable-gpu'],
+  });
+  const phone = await browser.newContext({ ...devices['Pixel 7 landscape'], viewport: { width: 844, height: 390 } });
+  const page = await phone.newPage();
+  page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+  await page.goto(`http://localhost:${PORT}/?library=off`);
+  await page.waitForSelector('#splash', { state: 'visible', timeout: 8000 }).catch(() => {});
+  await page.tap('#splash').catch(() => {});
+  await page.waitForSelector('#m-start');
+  await page.screenshot({ path: `${OUT}/0-lobby.png` });
+
+  // --- the CONTROLS screen and the layout editor
+  await page.tap('#m-controls');
+  await page.screenshot({ path: `${OUT}/1-controls.png` });
+  await page.tap('#c-layout');
+  const cdp = await phone.newCDPSession(page);
+  const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', {
+    type, touchPoints: points.map(([x, y], id) => ({ x, y, id })),
+  });
+  const centre = async (id) => {
+    const b = await page.locator(`[data-t=${id}]`).boundingBox();
+    return [b.x + b.width / 2, b.y + b.height / 2];
+  };
+  const [jx, jy] = await centre('jump');
+  await touch('touchStart', [[jx, jy]]);
+  await touch('touchMove', [[jx - 30, jy + 6]]);
+  await touch('touchMove', [[jx - 60, jy + 12]]);
+  await touch('touchEnd', []);
+  await page.screenshot({ path: `${OUT}/2-editor.png` });
+  await page.tap('[data-do=confirm]');
+  await page.tap('#c-done');
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('fragzone.controls')).layout.jump);
+  check(Math.abs(saved.x - 11 - 60 / 3.9) < 1, `dragged jump button is saved (${saved.x.toFixed(1)} in from the edge)`);
+
+  // --- a match
+  await page.selectOption('#m-mode', 'mom_comes_home');
+  await page.tap('#m-start');
+  await page.waitForFunction(() => window.game?.snapshot?.time > 0.5, { timeout: 30000 });
+  const me = () => page.evaluate(() => {
+    const a = window.game.snapshot.actors.find((x) => x.id === window.game.host.localActorId);
+    return { ...a, look: window.game.input.yaw, ctx: window.game.sound.ctx?.state };
+  });
+  await page.evaluate(() => {
+    const { world } = window.game.host;
+    // Only the two of us, out on the lawn, and nobody shooting back.
+    for (const a of world.actors) if (a.isBot) world.controllers.delete(a.id);
+    const [player, bot] = [world.actorById('player'), world.actors.find((a) => a.isBot)];
+    world.actors.filter((a) => a.isBot && a !== bot).forEach((a, i) => Object.assign(a.position, { x: 20 + i * 2, y: 0.1, z: 24 }));
+    const put = (a, x, z) => { Object.assign(a.position, { x, y: 0.1, z }); Object.assign(a.prevPosition, a.position); };
+    put(player, -4, 22); put(bot, -4, 12);
+    bot.spawnProtectUntil = 0;
+    window.__bot = bot;
+    window.game.input.setLook(1.2, 0);
+  });
+  await page.waitForTimeout(300);
+  const before = await me();
+  check(before.ctx === 'running', 'sound is allowed to play');
+  const [sx, sy] = await centre('stick');
+  await touch('touchStart', [[sx, sy], [520, 170]]);
+  for (let i = 1; i <= 8; i++) { await touch('touchMove', [[sx, sy - i * 6], [520 + i * 5, 170]]); await page.waitForTimeout(30); }
+  const during = await me();
+  await touch('touchEnd', []);
+  check(Math.hypot(during.pos.x - before.pos.x, during.pos.z - before.pos.z) > 0.6, 'stick walks');
+  check(Math.abs(during.look - before.look) > 0.1, 'the other thumb looks at the same time');
+
+  const [nx, ny] = await centre('swap');
+  await page.touchscreen.tap(nx, ny);
+  await page.waitForTimeout(150);
+  check((await me()).weapon !== during.weapon, 'swap changes weapon');
+  await page.locator('[data-slot="0"]').tap({ force: true });
+  await page.waitForTimeout(150);
+  check((await me()).weapon === during.loadout[0], 'tapping a card picks it');
+  await page.touchscreen.tap(...await centre('jump'));
+  await page.waitForTimeout(80);
+  check((await me()).pos.y > 0.1, 'jump jumps');
+  await page.waitForTimeout(700);
+
+  // --- auto-fire: nothing until the crosshair is on them, then no finger needed
+  const aimAt = (off) => page.evaluate((offset) => {
+    const w = window.game.host.world, p = w.actorById('player'), b = window.__bot;
+    Object.assign(p.position, { x: -4, y: 0, z: 22 }); Object.assign(b.position, { x: -4, y: 0, z: 12 });
+    b.health = 100;
+    window.game.input.setLook(offset, -0.06);
+  }, off);
+  await aimAt(0.5);
+  await page.waitForTimeout(600);
+  const idle = await me();
+  check(await page.evaluate(() => window.__bot.health) === 100, 'auto-fire waits while nobody is under the crosshair');
+  await aimAt(0);
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: `${OUT}/3-match.png` });
+  check((await me()).mag < idle.mag && await page.evaluate(() => window.__bot.health < 100), 'auto-fire shoots them');
+  await page.touchscreen.tap(...await centre('aim'));
+  await aimAt(0.5);
+  await page.waitForTimeout(150);
+  check((await me()).aiming, 'aim stays on after a tap');
+
+  // --- the Suburban
+  await page.evaluate(() => { window.game.host.world.mom.endsAt = 0; });
+  await page.waitForTimeout(1200);
+  check(await page.evaluate(() => !!window.game.sound.arrival), 'the Suburban is playing during the warning');
+  await page.screenshot({ path: `${OUT}/4-warning.png` });
+  await page.touchscreen.tap(...await centre('pause'));
+  await page.waitForTimeout(200);
+  check(await page.evaluate(() => window.game.paused && !document.getElementById('menu').hidden), 'pause opens the menu');
+  await page.tap('#m-resume');
+  await page.waitForTimeout(200);
+  check(await page.evaluate(() => !window.game.paused && window.game.input.touchMode), 'resume goes back to thumbs');
+  await browser.close();
+} finally {
+  try { process.kill(-server.pid); } catch { /* gone */ }
+}
+console.log(problems.length ? `\ntouch smoke FAILED:\n  ${problems.join('\n  ')}` : '\ntouch smoke passed');
+process.exitCode = problems.length ? 1 : 0;

@@ -127,16 +127,16 @@ game mode ideas to label some of these game modes.
 
 Weapons: normal (the `arena` shelf), plus the chore weapons below.
 
-**Built 25 Dec 2026** on The Old Yard: the Mom Meter (as text; the game has no
-sound yet), hiding weapons and taking other people's, chores with one fewer than
+**Built 25 Dec 2026** on The Old Yard: the Mom Meter (the Suburban is real sound, built in
+`src/client/suburban.js`), hiding weapons and taking other people's, chores with one fewer than
 there are players, Mom walking about and catching people, being grounded to the
 log pile, chore points, and the scramble when she leaves. Chores: mow, dig, weed,
 toy bricks, dishes, homework, laundry.
 
-**Still to build:** the sounds, "Who left this out?", chore tools as weapons
+**Still to build:** other sounds, "Who left this out?", chore tools as weapons
 (mower, shovel, rake, weed whacker), and spectating as a poltergeist.
 
-- [k] **Mom Meter** — 15s warning, escalating audio (gravel, garage door, keys, "boys?").
+- [k] **Mom Meter** — 15s warning, escalating audio (the old Suburban and its muffler, the car door, keys, "boys?").
 - [k] **Stash your weapon** in limited shared hiding spots (couch cushions, toy box, under bed, fridge). First one there gets it. You can hide your gun in someone *else's* spot to get them grounded.
 - [k] **Wholesome Activity** check — be doing homework/dishes/mowing/reading a book upside down when she rounds the corner, or you're caught.
 - [k] **Caught → Chores** — 30–60s chore you must complete before rejoining: move the log pile across the map, wash dishes, dig a hole, load a wheelbarrow with rocks and walk it across the map. You can spectate as a poltergeist, but the chore remains and but *cannot* rejoin until done.
