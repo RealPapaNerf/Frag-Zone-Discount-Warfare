@@ -159,6 +159,20 @@ export class Game {
     this.input.releaseLock();
   }
 
+  /**
+   * The simulation climbs a stair in a single tick, which through your eyes is
+   * the whole house dropping by a step. Let the view catch up over a few frames.
+   * Jumps, falls, ladders and respawns are left exactly as they are.
+   */
+  #stairs(y, me, dt) {
+    const rise = y - (this.lastEyeY ?? y);
+    this.lastEyeY = y;
+    if (!me?.alive) this.stairLag = 0;
+    else if (me.grounded && Math.abs(rise) < 0.6) this.stairLag = (this.stairLag ?? 0) - rise;
+    this.stairLag = Math.max(-0.7, Math.min(0.7, (this.stairLag ?? 0) * Math.exp(-dt * 13)));
+    return this.stairLag;
+  }
+
   /** New settings from the CONTROLS screen. */
   setControls(controls) {
     this.input.controls = controls;
@@ -254,7 +268,8 @@ export class Game {
       }
       : { x: 0, y: 2, z: 0 };
 
-    this.eye = pos;
+    this.eye = { ...pos }; // where shots really come from
+    pos.y += this.#stairs(pos.y, me, dt);
     this.sound.followMom(this.snapshot, { position: pos, yaw: this.input.yaw }, this.mapDoc.driveway);
 
     // A touch of FOV with speed, the classic sense-of-pace trick. Aiming

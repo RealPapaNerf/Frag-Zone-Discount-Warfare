@@ -201,6 +201,8 @@ export class TouchControls {
     const loadout = me?.loadout ?? [];
     this.el.melee.classList.toggle('t-none', this.input.quickSlot('melee') < 0);
     this.el.lethal.classList.toggle('t-none', this.input.quickSlot('lethal') < 0);
+    for (const id of ['aim', 'reload', 'fire', 'fireLeft']) this.el[id].classList.toggle('t-none', this.input.unarmed);
+    this.el.aim.classList.toggle('on', this.input.pad.aim);
     this.el.use.classList.toggle('ready', !!useReady);
 
     // Five cards at most, sliding along so the one in your hands is showing.

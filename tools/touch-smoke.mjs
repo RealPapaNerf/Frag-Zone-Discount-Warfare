@@ -124,6 +124,32 @@ try {
   await page.waitForTimeout(150);
   check((await me()).aiming, 'aim stays on after a tap');
 
+  // --- losing your gun while looking down it, and the stairs to the laundry
+  await page.evaluate(() => { const a = window.game.host.world.actorById('player'); window.__kit = a.loadout; a.loadout = []; });
+  await page.waitForTimeout(700);
+  check(await page.evaluate(() => !window.game.input.aiming && window.game.renderer.camera.fov > 85), 'losing your gun lets go of Aim');
+  check(await page.locator('[data-t=aim]').isHidden(), 'no Aim button without a gun');
+  const climb = await page.evaluate(async () => {
+    const { game } = window;
+    const p = game.host.world.actorById('player');
+    const [from, to] = ['stairs_low', 'stairs_top'].map((id) => game.host.world.nav.byId.get(id).pos);
+    Object.assign(p.position, from); Object.assign(p.velocity, { x: 0, y: 0, z: 0 });
+    await new Promise((r) => setTimeout(r, 400));
+    game.input.setLook(Math.atan2(-(to.x - from.x), -(to.z - from.z)), 0);
+    game.input.pad.forward = 1;
+    let eye = game.renderer.camera.position.y, body = p.position.y, eyeMax = 0, bodyMax = 0;
+    for (let i = 0; i < 70; i++) {
+      await new Promise(requestAnimationFrame);
+      eyeMax = Math.max(eyeMax, Math.abs(game.renderer.camera.position.y - eye)); eye = game.renderer.camera.position.y;
+      bodyMax = Math.max(bodyMax, Math.abs(p.position.y - body)); body = p.position.y;
+    }
+    game.input.pad.forward = 0;
+    p.loadout = window.__kit;
+    return { eyeMax, bodyMax, climbed: body - from.y };
+  });
+  check(climb.climbed > 2 && climb.eyeMax < climb.bodyMax * 0.65,
+    `stairs are smooth (climbed ${climb.climbed.toFixed(1)} m, biggest jolt ${climb.eyeMax.toFixed(2)} m, was ${climb.bodyMax.toFixed(2)})`);
+
   // --- the Suburban
   await page.evaluate(() => { window.game.host.world.mom.endsAt = 0; });
   await page.waitForTimeout(1200);

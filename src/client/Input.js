@@ -19,6 +19,7 @@ export class Input {
     this.autoFire = false;
     // What you are carrying, for the quick melee and explosive buttons.
     this.carrying = { now: -1, melee: -1, lethal: -1 };
+    this.unarmed = false;
     this.quickDown = null;
     this.quickReturn = null;
     this.keys = new Set();
@@ -113,7 +114,7 @@ export class Input {
   /** Playing, as opposed to looking at a menu. */
   get active() { return this.locked || this.touchMode; }
 
-  get aiming() { return this.active && (this.aim || this.pad.aim); }
+  get aiming() { return this.active && !this.unarmed && (this.aim || this.pad.aim); }
 
   /** Turn by this many pixels of mouse or thumb. */
   look(dx, dy, kind) {
@@ -140,6 +141,10 @@ export class Input {
    * your loadout, and has to know what to put back in your hands afterwards.
    */
   carry(loadout, current, weaponById) {
+    // Lose your gun down the sights and you would be left zoomed in, turning and
+    // walking at half speed, with nothing on screen to say why.
+    this.unarmed = loadout.length === 0;
+    if (this.unarmed) this.pad.aim = false;
     const find = (test) => loadout.findIndex((id) => { const w = weaponById(id); return w && test(w); });
     this.carrying = {
       now: loadout.indexOf(current),
