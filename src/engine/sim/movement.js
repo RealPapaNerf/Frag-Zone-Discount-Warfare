@@ -102,7 +102,7 @@ export function moveActor(actor, arena, intent, dt, rules) {
 
   actor.jumpCooldown = Math.max(0, actor.jumpCooldown - dt);
   integrate(actor, arena, dt);
-  applyJumpPads(actor, arena);
+  applyJumpPads(actor, arena, !!intent.jump && rules.canJump, dt);
 }
 
 const scratchBox = { min: v3(), max: v3() };
@@ -186,16 +186,40 @@ function tryStepUp(arena, pos, hitbox, stepHeight, grounded) {
   return false;
 }
 
-function applyJumpPads(actor, arena) {
+/** How far off the bounce a jump can be and still count, before and after. */
+const TRAMPOLINE_EARLY = 0.35;
+const TRAMPOLINE_LATE = 0.18;
+
+/** Leave a trampoline faster, and faster again for every jump in a row. */
+function trampolineJump(actor, [first, add, most]) {
+  actor.velocity.y = Math.min(most, first + add * (actor.bounces ?? 0));
+  actor.bounces = (actor.bounces ?? 0) + 1;
+  actor.lateJump = null;
+}
+
+function applyJumpPads(actor, arena, jumping, dt) {
+  // Remember a jump for a moment, so a tap on the way down is not wasted.
+  actor.jumpWanted = jumping ? TRAMPOLINE_EARLY : Math.max(0, (actor.jumpWanted ?? 0) - dt);
+  if (actor.grounded) { actor.bounces = 0; actor.lateJump = null; }
+  if (actor.lateJump) {
+    actor.lateJump.left -= dt;
+    if (actor.lateJump.left <= 0) { actor.lateJump = null; actor.bounces = 0; }
+    else if (jumping) trampolineJump(actor, actor.lateJump.boost);
+  }
   playerBox(actor.position, actor.hitbox, scratchBox);
   const pad = arena.jumpPadAt(scratchBox);
   if (!pad) { actor.onPad = false; return; }
   if (actor.onPad) return; // only fire once per entry
   actor.onPad = true;
   actor.grounded = false;
-  actor.velocity.x = pad.launch.x;
+  if (!pad.boost) actor.velocity.x = pad.launch.x;
   actor.velocity.y = pad.launch.y;
-  actor.velocity.z = pad.launch.z;
+  if (!pad.boost) actor.velocity.z = pad.launch.z;
+  if (pad.boost) {
+    // Sideways speed is left alone, so you can steer off, or onto the roof.
+    if (actor.jumpWanted > 0) trampolineJump(actor, pad.boost);
+    else actor.lateJump = { left: TRAMPOLINE_LATE, boost: pad.boost };
+  }
   actor.events.push({ type: 'jumppad', pad: pad.index });
 }
 

@@ -65,6 +65,8 @@ function validateMap(id, doc) {
     check((pickup.respawnSec ?? 1) > 0, `maps/${id}: a pickup needs a positive respawnSec`);
   }
   for (const pad of doc.jumpPads ?? []) {
+    check(pad.boost === undefined || (pad.boost.length === 3 && pad.boost.every(Number.isFinite)),
+      `maps/${id}: a jump pad's boost needs [first, add, most]`);
     check(pad.pos?.length === 3 && pad.size?.length === 3 && pad.launch?.length === 3,
       `maps/${id}: jump pad needs pos[3], size[3] and launch[3]`);
   }

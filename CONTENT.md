@@ -104,6 +104,8 @@ cheap. Positions are centres; sizes are full extents. Y is up, metres.
   the rungs: from the ground, only pushing that way climbs, so give it to any
   ladder with a tunnel at the bottom. Any movement goes up; crouching
   or looking down goes down; jumping lets go.
+- A jump pad with `boost: [first, add, most]` is a trampoline: jump as you land and
+  you leave at `first` m/s, `add` faster for each jump in a row, up to `most`.
 - `environment.horizon` and `environment.clouds` shape the sky.
 - `waypoints.autoLink.bodyRadius` refuses links a fighter would not fit down. Use
   it (0.4) on any map with doorways, and tag indoor nodes `house`, `basement`,

@@ -182,3 +182,30 @@ test('a ladder carries you up the well and crouching brings you down', () => {
   stepFor(world, 1.5);
   assert.ok(a.position.y < -4, `climbed down, at ${a.position.y}`);
 });
+
+test('jumping on a trampoline sends you higher, and higher again', () => {
+  const pad = content.maps.old_yard.jumpPads[0];
+  const bounce = (press) => {
+    const world = new World({ content, mapId: 'old_yard', modeId: 'deathmatch', seed: 1 });
+    const kid = world.addActor({ id: 'p', name: 'P', characterId: 'grunt', loadout: ['rifle'] });
+    Object.assign(kid.position, { x: pad.pos[0], y: 2, z: pad.pos[2] });
+    const peaks = [];
+    for (let i = 0; i < 480; i++) {
+      const before = kid.velocity.y;
+      world.setCommand('p', { forward: 0, strafe: 0, yaw: 0, pitch: 0, jump: press(kid) });
+      world.step();
+      if (before > 0 && kid.velocity.y <= 0) peaks.push(kid.position.y);
+    }
+    return peaks;
+  };
+  const idle = bounce(() => false);
+  assert.ok(Math.max(...idle) < 6.5, 'just bouncing is what it always was');
+  const held = bounce(() => true);
+  assert.ok(held[0] > idle[0] + 2.5, `first jump ${held[0]} against ${idle[0]}`);
+  assert.ok(held[2] > held[0] + 1.5, 'and it builds');
+  // A tap a little early, or a little late, still counts.
+  for (const [when, press] of [
+    ['early', (k) => k.velocity.y < 0 && k.position.y > 2.4 && k.position.y < 2.8],
+    ['late', (k) => k.velocity.y > 0 && k.position.y > 1.8 && k.position.y < 2.3],
+  ]) assert.ok(Math.max(...bounce(press)) > idle[0] + 2.5, `${when} tap`);
+});

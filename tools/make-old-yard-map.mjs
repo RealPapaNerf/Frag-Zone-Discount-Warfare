@@ -478,7 +478,7 @@ for (const [x, z] of [[-13.6, -14.4], [-8, -14.4]]) {
   deco('cylinder', x, 0.8, z, 4.4, 0.16, 4.4, 'blue'); deco('cylinder', x, 0.9, z, 3.6, 0.08, 3.6, 'dark');
   for (let i = 0; i < 6; i++) deco('cylinder', x + Math.cos(i * 1.047) * 2.1, 0, z + Math.sin(i * 1.047) * 2.1, 0.08, 0.9, 0.08, 'metal');
   box(x, 0, z, 3.6, 0.45, 3.6, 'clip'); box(x, 0.45, z, 3, 0.45, 3, 'clip');
-  jumpPads.push({ pos: [x, 1.05, z], size: [2.6, 0.3, 2.6], launch: [0, 14.5, 0], hidden: true });
+  jumpPads.push({ pos: [x, 1.05, z], size: [2.6, 0.3, 2.6], launch: [0, 14.5, 0], boost: [18.5, 1.5, 23], hidden: true });
 }
 // Parking pad, driveway, the van, a basketball hoop.
 solid(11, 0, -14, 27, 0.04, 4, 'asphalt'); solid(13, 0, 4, 18, 0.04, EDGE.z1, 'asphalt');

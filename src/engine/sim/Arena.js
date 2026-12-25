@@ -84,6 +84,7 @@ export class Arena {
       launch: { x: p.launch[0], y: p.launch[1], z: p.launch[2] },
       color: p.color,
       hidden: !!p.hidden,
+      boost: p.boost ?? null,
     }));
 
     /** Volumes you climb while inside. The rungs you see are decor. */
