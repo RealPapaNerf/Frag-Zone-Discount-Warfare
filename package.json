@@ -11,7 +11,8 @@
     "test": "node tools/check-layering.mjs && node --test tests/*.test.mjs",
     "smoke": "node tools/smoke.mjs",
     "smoke:mp": "node tools/mp-smoke.mjs",
-    "smoke:touch": "node tools/touch-smoke.mjs"
+    "smoke:touch": "node tools/touch-smoke.mjs",
+    "smoke:host": "node tools/host-smoke.mjs"
   },
   "dependencies": {
     "three": "^0.186.1",

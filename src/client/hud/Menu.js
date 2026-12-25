@@ -48,6 +48,13 @@ export class Menu {
         : 'FIGHT';
   }
 
+  /** While connecting, the button says so and cannot be pressed twice. */
+  setBusy(busy) {
+    this.startButton.disabled = busy;
+    if (busy) this.startButton.textContent = 'CONNECTING…';
+    else this.#syncStartLabel();
+  }
+
   /** Progress and failures from connecting, shown where the room name is. */
   setNetStatus(message, kind = 'info') {
     const el = this.root.querySelector('#m-net-status');
@@ -55,6 +62,9 @@ export class Menu {
     el.textContent = message ?? '';
     el.hidden = !message;
     el.className = `mp-status ${kind}`;
+    // On a phone this sits below the fold, or under the buttons, and a message
+    // nobody can see is the same as a button that does nothing.
+    if (message && !this.root.hidden) el.scrollIntoView({ block: 'center' });
   }
 
   /** A line above the lobby, used when the editor sent us a map to playtest. */
@@ -204,11 +214,14 @@ export class Menu {
               <button data-net="host">Host</button>
               <button data-net="join">Join</button>
             </div>
-            <input type="text" id="m-room" placeholder="room name, e.g. garden-night" maxlength="40" hidden>
+            <input type="text" id="m-room" name="game-room" placeholder="room name, e.g. garden-night" maxlength="40"
+              autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"
+              data-lpignore="true" data-1p-ignore data-bwignore data-form-type="other" hidden>
           </div>
           <div id="m-invite" class="mp-invite" hidden>
             <span>Send them this link and they land in your room:</span>
             <code id="m-invite-url"></code>
+            <button id="m-invite-share" hidden>SHARE</button>
             <button id="m-invite-copy">COPY</button>
           </div>
           <div id="m-net-status" class="mp-status" hidden></div>
@@ -321,21 +334,24 @@ export class Menu {
     this.#syncStartLabel();
 
     $('#m-invite-copy').onclick = async () => {
-      const url = $('#m-invite-url').textContent;
       const button = $('#m-invite-copy');
-      try {
-        await navigator.clipboard.writeText(url);
-        button.textContent = 'COPIED ✓';
-      } catch {
-        // No clipboard permission: select it so Ctrl+C is one keystroke away.
+      const copied = await copyText($('#m-invite-url').textContent);
+      if (!copied) {
+        // Leave it selected, so the phone's or browser's own Copy is one tap away.
         const range = document.createRange();
         range.selectNodeContents($('#m-invite-url'));
         const selection = window.getSelection();
         selection.removeAllRanges();
         selection.addRange(range);
-        button.textContent = 'PRESS CTRL+C';
       }
-      setTimeout(() => { button.textContent = 'COPY'; }, 1800);
+      button.textContent = copied ? 'COPIED ✓' : 'HOLD THE LINK TO COPY';
+      setTimeout(() => { button.textContent = 'COPY'; }, 2500);
+    };
+    // Straight into a text message, on anything with a share sheet.
+    $('#m-invite-share').hidden = !navigator.share;
+    $('#m-invite-share').onclick = () => {
+      navigator.share({ title: 'Frag Zone', text: 'Join my Frag Zone match:', url: $('#m-invite-url').textContent })
+        .catch(() => { /* closed the sheet without sending */ });
     };
 
     $('#m-start').onclick = () => this.onStart(this.settings());
@@ -388,16 +404,27 @@ export class Menu {
    * first, and a game should not race off with the mouse uncaptured.
    */
   presetJoin(room) {
-    this.state.net = 'join';
+    this.#presetRoom('join', room);
+    this.setNetStatus(`You were invited to "${room}" — press JOIN THE FIGHT once they are hosting.`, 'good');
+  }
+
+  /** Back from reloading an out-of-date page that was about to host. */
+  presetHost(room) {
+    this.#presetRoom('host', room);
+    this.#syncInvite();
+    this.setNetStatus('The game was updated, and you have the new one. Press HOST THE FIGHT again.', 'good');
+  }
+
+  #presetRoom(net, room) {
+    this.state.net = net;
     this.state.room = room;
     for (const b of this.root.querySelectorAll('#m-mode-seg button')) {
-      b.classList.toggle('on', b.dataset.net === 'join');
+      b.classList.toggle('on', b.dataset.net === net);
     }
     const input = this.root.querySelector('#m-room');
     input.hidden = false;
     input.value = room;
     this.#syncStartLabel();
-    this.setNetStatus(`You were invited to "${room}" — press JOIN THE FIGHT once they are hosting.`, 'good');
   }
 
   settings() {
@@ -447,4 +474,24 @@ export class Menu {
 
 function escapeAttr(value) {
   return String(value).replace(/"/g, '&quot;').replace(/</g, '&lt;');
+}
+
+/**
+ * Copy the old way first: it needs no permission and works inside in-app
+ * browsers, where the modern clipboard is often refused.
+ * @returns {Promise<boolean>} whether it is really on the clipboard
+ */
+async function copyText(text) {
+  const box = document.createElement('textarea');
+  box.value = text;
+  box.readOnly = true; // or a phone opens its keyboard
+  box.style.cssText = 'position:fixed;left:0;top:0;opacity:0;font-size:16px';
+  document.body.append(box);
+  box.select();
+  box.setSelectionRange(0, text.length);
+  let copied = false;
+  try { copied = document.execCommand('copy'); } catch { /* try the other way */ }
+  box.remove();
+  if (copied) return true;
+  try { await navigator.clipboard.writeText(text); return true; } catch { return false; }
 }

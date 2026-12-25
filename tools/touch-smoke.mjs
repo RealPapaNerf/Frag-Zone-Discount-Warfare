@@ -25,11 +25,35 @@ try {
   const phone = await browser.newContext({ ...devices['Pixel 7 landscape'], viewport: { width: 844, height: 390 } });
   const page = await phone.newPage();
   page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
+  // Desktop Chromium has no share sheet, so lend it one before the lobby is built.
+  await page.addInitScript(() => { navigator.share = async (data) => { window.__shared = data; }; });
   await page.goto(`http://localhost:${PORT}/?library=off`);
   await page.waitForSelector('#splash', { state: 'visible', timeout: 8000 }).catch(() => {});
   await page.tap('#splash').catch(() => {});
   await page.waitForSelector('#m-start');
   await page.screenshot({ path: `${OUT}/0-lobby.png` });
+
+  // --- the invite link, with the modern clipboard refused and then the old one
+  await phone.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.tap('#m-mode-seg [data-net=host]');
+  await page.fill('#m-room', 'Garden Night');
+  const link = await page.textContent('#m-invite-url');
+  for (const refused of ['clipboard', 'execCommand']) {
+    await page.evaluate((which) => {
+      document.execCommand = which === 'execCommand' ? () => false : Document.prototype.execCommand;
+      const real = window.__write ??= navigator.clipboard.writeText.bind(navigator.clipboard);
+      navigator.clipboard.writeText = which === 'clipboard' ? () => Promise.reject(new Error('no')) : real;
+      return real('something else');
+    }, refused);
+    await page.tap('#m-invite-copy');
+    await page.waitForTimeout(150);
+    const got = await page.evaluate(() => navigator.clipboard.readText());
+    check(got === link && link.endsWith('?join=garden-night'), `invite link copies with ${refused} refused`);
+  }
+  await page.tap('#m-invite-share');
+  check(await page.evaluate(() => window.__shared?.url) === link, 'share hands over the link');
+  await page.screenshot({ path: `${OUT}/5-invite.png` });
+  await page.tap('#m-mode-seg [data-net=solo]');
 
   // --- the CONTROLS screen and the layout editor
   await page.tap('#m-controls');

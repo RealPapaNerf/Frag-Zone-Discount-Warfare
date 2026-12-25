@@ -93,6 +93,28 @@ async function addLibraryArenas(content, detail) {
   }
 }
 
+/**
+ * Hosting and joining live in their own file, because trystero is big and most
+ * matches are solo. Every deploy deletes the old copy of it, so a page opened
+ * before a deploy would ask for something that is gone. Fetched as soon as the
+ * lobby is up, then, and kept.
+ */
+let roomsModule = null;
+function loadRooms() {
+  roomsModule ??= import('./net/rooms.js').catch((error) => { roomsModule = null; throw error; });
+  return roomsModule;
+}
+
+/** Start again on the current version, back in the lobby with the room set. */
+function reloadUpdated(net, room) {
+  const url = new URL(location.href);
+  url.searchParams.delete('join');
+  url.searchParams.delete('host');
+  url.searchParams.set(net, room);
+  url.searchParams.set('v', Date.now().toString(36)); // past any cached page
+  location.replace(url);
+}
+
 async function boot() {
   // We are alive, so the "code never started" watchdog in index.html is moot.
   clearTimeout(window.__bootWatchdog);
@@ -179,6 +201,9 @@ async function boot() {
     // player just presses the button.
     invited = normaliseRoom(new URLSearchParams(location.search).get('join'));
     if (invited) menu.presetJoin(invited);
+    // Or reloaded on the way to hosting, because this page was out of date.
+    const hosting = normaliseRoom(new URLSearchParams(location.search).get('host'));
+    if (hosting) { menu.presetHost(hosting); invited = hosting; }
   } catch (error) {
     progress.fail(error);
     throw error;
@@ -188,7 +213,20 @@ async function boot() {
   let session = null;
   const leaveRoom = () => { session?.close(); session = null; };
 
+  let connecting = false;
   menu.onStart = async (settings) => {
+    if (connecting) return; // a second press would open the room twice
+    connecting = true;
+    menu.setBusy(settings.net !== 'solo');
+    try {
+      await startMatch(settings);
+    } finally {
+      connecting = false;
+      menu.setBusy(false);
+    }
+  };
+
+  const startMatch = async (settings) => {
     let host = null;
 
     // Hosting and joining both have to make the connection before there is a
@@ -196,12 +234,27 @@ async function boot() {
     // while still sitting in the lobby — so they happen here, not behind the
     // loading screen.
     if (settings.net !== 'solo') {
-      const { hostRoom, joinHostedRoom } = await import('./net/rooms.js');
       const room = normaliseRoom(settings.room);
       if (!room) {
         menu.setNetStatus('Type a room name first — both of you need to type the same one.', 'bad');
         return;
       }
+
+      menu.setNetStatus('Getting ready to connect…');
+      let rooms;
+      try {
+        rooms = await loadRooms();
+      } catch {
+        // Already reloaded once and still nothing: it is the connection.
+        if (new URLSearchParams(location.search).has('v')) {
+          menu.setNetStatus('Could not download the multiplayer part of the game. Check your connection and press it again.', 'bad');
+        } else {
+          menu.setNetStatus('The game was updated since you opened this page. Loading the new one…');
+          reloadUpdated(settings.net, room);
+        }
+        return;
+      }
+      const { hostRoom, joinHostedRoom } = rooms;
 
       try {
         if (settings.net === 'host') {
@@ -264,6 +317,8 @@ async function boot() {
     if (event.code !== 'KeyR' || !game.running || game.paused) return;
     if (game.snapshot?.match?.state === 'over') game.restart();
   });
+
+  loadRooms().catch(() => { /* said properly if they press Host or Join */ });
 
   // Readable in the console, and on window.__boot, if start-up felt slow.
   console.info(`[frag-zone] build ${__BUILD_SHA__} (${__BUILD_TIME__})`);

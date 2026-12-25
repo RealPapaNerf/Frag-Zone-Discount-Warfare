@@ -37,7 +37,11 @@ export class Game {
     // Whatever you last pointed with is what you are playing with. A laptop with
     // a touch screen should not get thumb buttons because it could have them.
     this.lastPointer = window.matchMedia?.('(pointer: coarse)').matches ? 'touch' : 'mouse';
-    this._onPointer = (e) => { this.lastPointer = e.pointerType === 'touch' ? 'touch' : 'mouse'; };
+    this._onPointer = (e) => {
+      this.lastPointer = e.pointerType === 'touch' ? 'touch' : 'mouse';
+      // After a slow join the first unlock came too late to count.
+      if (this.running && !this.paused && this.sound.ctx?.state !== 'running') this.sound.unlock();
+    };
     window.addEventListener('pointerdown', this._onPointer, true);
     // A phone call or a glance at a message: nothing unlocks a pointer for us.
     this._onHidden = () => {
@@ -315,6 +319,8 @@ export class Game {
     } else if (me && !me.alive) {
       const wait = Math.max(0, me.respawnAt - this.snapshot.time);
       this.hud.setMessage(`<strong>RESPAWNING</strong><small>${wait.toFixed(1)}s</small>`);
+    } else if (this.input.wantsLock && !this.input.active) {
+      this.hud.setMessage('<strong>CLICK TO PLAY</strong>');
     } else {
       this.hud.setMessage('');
     }

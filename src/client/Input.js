@@ -75,7 +75,7 @@ export class Input {
     window.addEventListener('mousemove', this._onMouseMove);
 
     this._onMouseDown = (e) => {
-      if (!this.locked) return;
+      if (!this.locked) { if (this.wantsLock && e.target === this.canvas) this.requestLock(); return; }
       if (e.button === 0) this.fire = true;
       if (e.button === 2) this.aim = true;   // right button: down the sights
     };
@@ -170,10 +170,14 @@ export class Input {
 
   requestLock() {
     if (this.touchMode) return;
-    this.canvas.requestPointerLock?.();
+    this.wantsLock = true;
+    // Refused when the last click was too long ago, as after a slow join. The
+    // next click asks again: see #bind.
+    try { this.canvas.requestPointerLock?.()?.catch?.(() => {}); } catch { /* same */ }
   }
 
   releaseLock() {
+    this.wantsLock = false;
     if (document.pointerLockElement === this.canvas) document.exitPointerLock();
   }
 
