@@ -69,17 +69,18 @@ try {
   };
   const [jx, jy] = await centre('jump');
   await touch('touchStart', [[jx, jy]]);
-  await touch('touchMove', [[jx - 30, jy + 6]]);
-  await touch('touchMove', [[jx - 60, jy + 12]]);
+  await touch('touchMove', [[jx + 20, jy + 40]]);
+  await touch('touchMove', [[jx + 40, jy + 80]]);
   await touch('touchEnd', []);
   await page.screenshot({ path: `${OUT}/2-editor.png` });
   await page.tap('[data-do=confirm]');
   await page.tap('#c-done');
   const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('fragzone.controls')).layout.jump);
-  check(Math.abs(saved.x - 11 - 60 / 3.9) < 1, `dragged jump button is saved (${saved.x.toFixed(1)} in from the edge)`);
+  check(Math.abs(saved.x - 43.5 + 40 / 3.9) < 1, `dragged jump button is saved (${saved.x.toFixed(1)} in from the edge)`);
+
+  await page.evaluate(() => { const g = window.game; localStorage.removeItem('fragzone.controls'); g.setControls({ ...g.input.controls, layout: { ...g.input.controls.layout, jump: { ...g.input.controls.layout.jump, x: 43.5, y: 56.5 } } }); });
 
   // --- a match
-  check(await page.locator('[data-t=fire]').isHidden(), 'no fire button under the right thumb');
   await page.selectOption('#m-mode', 'mom_comes_home');
   await page.tap('#m-start');
   await page.waitForFunction(() => window.game?.snapshot?.time > 0.5, { timeout: 30000 });
@@ -106,6 +107,11 @@ try {
     window.game.input.setLook(1.2, 0);
   });
   await page.waitForTimeout(300);
+  const manual = () => page.locator('[data-t=fireLeft]').isVisible();
+  check(!(await manual()) && await page.locator('[data-t=fire]').isHidden(), 'no fire buttons while auto-fire does it');
+  await page.evaluate(() => window.game.setControls({ ...window.game.input.controls, autoFire: 'off' }));
+  check(await manual(), 'turning auto-fire off brings one back');
+  await page.evaluate(() => window.game.setControls({ ...window.game.input.controls, autoFire: 'always' }));
   const before = await me();
   check(before.ctx === 'running', 'sound is allowed to play');
   const [sx, sy] = await centre('stick');

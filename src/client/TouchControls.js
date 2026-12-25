@@ -1,4 +1,4 @@
-import { BUTTONS, defaultLayout, placeButton, spotAt } from './controls.js';
+import { BUTTONS, defaultLayout, isHidden, layoutUnit, placeButton, spotAt } from './controls.js';
 
 /**
  * Thumbs. A stick, a set of buttons, and everywhere else is for looking.
@@ -87,8 +87,9 @@ export class TouchControls {
       el.style.left = `${at.x}px`;
       el.style.top = `${at.y}px`;
       el.style.setProperty('--size', `${at.size}px`);
-      el.style.opacity = spot.hidden ? (this.editing ? 0.25 : 0) : spot.alpha;
-      el.classList.toggle('t-off', spot.hidden && !this.editing);
+      const hidden = this.editing ? spot.hidden : isHidden(id, this.input.controls);
+      el.style.opacity = hidden ? (this.editing ? 0.25 : 0) : spot.alpha;
+      el.classList.toggle('t-off', hidden && !this.editing);
     }
   }
 
@@ -272,7 +273,7 @@ export class TouchControls {
       button.onclick = () => {
         const [dx, dy] = button.dataset.n.split(',').map(Number);
         const { width, height } = this.area.getBoundingClientRect();
-        const unit = Math.min(width, height) / 100;
+        const unit = layoutUnit(width, height);
         const p = placeButton(this.selected, this.editing[this.selected], width, height);
         this.#moveTo(p.x + dx * unit * 0.5, p.y - dy * unit * 0.5);
       };

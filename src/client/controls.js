@@ -4,7 +4,7 @@
  * TouchControls.js and hud/ControlsMenu.js.
  *
  * Button places are stored against an edge, in hundredths of the screen's
- * shorter side, rather than as a fraction of the width. A thumb reaches the same
+ * height, rather than as a fraction of the width. A thumb reaches the same
  * distance in from the corner on a phone and on a tablet, whatever the shape.
  */
 const KEY = 'fragzone.controls';
@@ -30,33 +30,41 @@ const DEFAULT_KEYS = {
   scoreboard: ['Tab'],
 };
 
+/*
+ * The lower right is empty on purpose: it is where the looking thumb lives, and
+ * the buttons go round it. Placed from a player's own marked-up screenshots.
+ */
 /** x: in from `edge` (or right of centre). y: up from the bottom. d: across. */
 export const BUTTONS = {
   stick: { name: 'Move', edge: 'l', x: 28, y: 28, d: 34, keep: true },
-  // Off unless you ask for it: auto-fire does the shooting, and this sat right
-  // where a thumb wants to look around. The left-hand one is still there.
+  // Both fire buttons are off unless you ask: auto-fire does the shooting.
+  // With auto-fire off the left one comes back by itself, see isHidden.
   fire: { name: 'Fire (right hand)', edge: 'r', x: 31, y: 35, d: 19, off: true },
-  fireLeft: { name: 'Fire (left hand)', edge: 'l', x: 17, y: 62, d: 15 },
-  aim: { name: 'Aim', edge: 'r', x: 55, y: 48, d: 14 },
-  jump: { name: 'Jump', edge: 'r', x: 11, y: 28, d: 14 },
-  crouch: { name: 'Crouch', edge: 'r', x: 26, y: 12, d: 13 },
-  reload: { name: 'Reload', edge: 'r', x: 46, y: 21, d: 12 },
+  fireLeft: { name: 'Fire (left hand)', edge: 'l', x: 17, y: 62, d: 15, off: true },
+  aim: { name: 'Aim', edge: 'r', x: 58, y: 45, d: 21 },
+  jump: { name: 'Jump', edge: 'r', x: 43.5, y: 56.5, d: 14 },
+  crouch: { name: 'Crouch', edge: 'r', x: 17, y: 54.5, d: 13 },
+  reload: { name: 'Reload', edge: 'r', x: 71, y: 21.5, d: 12 },
   swap: { name: 'Next weapon', edge: 'r', x: 10, y: 10, d: 11 },
-  melee: { name: 'Quick melee', edge: 'r', x: 12, y: 48, d: 13 },
-  lethal: { name: 'Quick explosive', edge: 'r', x: 31, y: 54, d: 12 },
-  use: { name: 'Use', edge: 'r', x: 49, y: 35, d: 12 },
+  melee: { name: 'Quick melee', edge: 'r', x: 17, y: 68, d: 13 },
+  lethal: { name: 'Quick explosive', edge: 'r', x: 30, y: 54, d: 12 },
+  use: { name: 'Use', edge: 'r', x: 72, y: 35.5, d: 12 },
   weapons: { name: 'Weapon cards', edge: 'c', x: 0, y: 7, d: 11 },
   scores: { name: 'Scores', edge: 'l', x: 8, y: 92, d: 10 },
   pause: { name: 'Pause', edge: 'r', x: 8, y: 92, d: 10, keep: true },
 };
 
-/** Where the first version put things. Saved like this, nobody chose it. */
-const FIRST_PLACES = { fire: [31, 35], aim: [12, 48], melee: [31, 56], lethal: [48, 50] };
-const LAYOUT_VERSION = 2;
+/** Where earlier versions put things. Saved exactly like that, nobody chose it. */
+const SINCE_FIRST = { fireLeft: [17, 62], jump: [11, 28], crouch: [26, 12], reload: [46, 21], use: [49, 35] };
+const OLD_PLACES = {
+  1: { ...SINCE_FIRST, fire: [31, 35], aim: [12, 48], melee: [31, 56], lethal: [48, 50] },
+  2: { ...SINCE_FIRST, aim: [55, 48], melee: [12, 48], lethal: [31, 54] },
+};
+const LAYOUT_VERSION = 3;
 
-function untouched(id, saved) {
-  const was = FIRST_PLACES[id];
-  return !!was && saved.edge === 'r' && saved.x === was[0] && saved.y === was[1]
+function untouched(id, saved, version) {
+  const was = OLD_PLACES[version ?? 1]?.[id];
+  return !!was && saved.edge === BUTTONS[id].edge && saved.x === was[0] && saved.y === was[1]
     && saved.scale === 1 && saved.alpha === 0.8 && !saved.hidden;
 }
 
@@ -81,7 +89,7 @@ export function cleanControls(raw) {
   for (const [id, base] of Object.entries(layout)) {
     const saved = from.layout?.[id];
     if (!saved || typeof saved !== 'object') continue;
-    if (from.layoutVersion !== LAYOUT_VERSION && untouched(id, saved)) continue;
+    if (untouched(id, saved, from.layoutVersion)) continue;
     layout[id] = {
       edge: ['l', 'r', 'c'].includes(saved.edge) ? saved.edge : base.edge,
       x: number(saved.x, [-200, 400, base.x]),
@@ -127,9 +135,21 @@ export function bindKey(keys, action, code) {
   return out;
 }
 
+/** Whether a button is out of play. There is always some way to shoot. */
+export function isHidden(id, { layout, autoFire }) {
+  if (id === 'fireLeft' && autoFire === 'off' && layout.fire.hidden) return false;
+  return layout[id].hidden;
+}
+
+/**
+ * One layout unit in pixels. On a squarer screen, like a tablet, it goes by the
+ * width, or the two sides would meet in the middle and cover the crosshair.
+ */
+export const layoutUnit = (width, height) => Math.min(height, width / 1.95) / 100;
+
 /** Where a button's centre lands, in pixels, always wholly on the screen. */
 export function placeButton(id, spot, width, height) {
-  const unit = Math.min(width, height) / 100;
+  const unit = layoutUnit(width, height);
   const size = BUTTONS[id].d * unit * spot.scale;
   const x = spot.edge === 'l' ? spot.x * unit : spot.edge === 'r' ? width - spot.x * unit : width / 2 + spot.x * unit;
   const half = size / 2;
@@ -142,7 +162,7 @@ export function placeButton(id, spot, width, height) {
 
 /** The reverse: a pixel somebody dragged a button to, tied to the nearest edge. */
 export function spotAt(spot, px, py, width, height) {
-  const unit = Math.min(width, height) / 100;
+  const unit = layoutUnit(width, height);
   const edge = Math.abs(px - width / 2) < width * 0.1 ? 'c' : px < width / 2 ? 'l' : 'r';
   const x = edge === 'l' ? px : edge === 'r' ? width - px : px - width / 2;
   return { ...spot, edge, x: x / unit, y: (height - py) / unit };

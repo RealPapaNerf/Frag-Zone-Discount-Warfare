@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { content } from './helpers.mjs';
 import { LocalHost } from '../src/client/LocalHost.js';
-import { BUTTONS, bindKey, cleanControls, defaultLayout, placeButton, spotAt } from '../src/client/controls.js';
+import { BUTTONS, bindKey, cleanControls, defaultLayout, isHidden, placeButton, spotAt } from '../src/client/controls.js';
 import { AutoFire, enemyUnderCrosshair } from '../src/client/AutoFire.js';
 import { mergeCommand, markTaken } from '../src/engine/net/commands.js';
 import { renderSuburban, SUBURBAN_SEC } from '../src/client/suburban.js';
@@ -21,6 +21,30 @@ test('no two buttons overlap by default, on a phone or a tablet', () => {
         assert.ok(gap > 0, `${screen}: ${a.id} overlaps ${b.id} by ${-gap.toFixed(1)}px`);
       }
     }
+  }
+});
+
+test('nothing covers the crosshair, and there is always a way to shoot', () => {
+  const layout = defaultLayout();
+  for (const [screen, [w, h]] of Object.entries(SCREENS)) {
+    for (const id of Object.keys(BUTTONS)) {
+      const { x, y, size } = placeButton(id, layout[id], w, h);
+      assert.ok(Math.hypot(x - w / 2, y - h / 2) > size / 2 + 20, `${screen}: ${id} covers the crosshair`);
+    }
+  }
+  const c = cleanControls({});
+  assert.ok(isHidden('fire', c) && isHidden('fireLeft', c));
+  assert.equal(isHidden('fireLeft', { ...c, autoFire: 'off' }), false);
+});
+
+test('nothing sits where the looking thumb goes', () => {
+  const [w, h] = SCREENS.phone;
+  const layout = defaultLayout();
+  for (const id of Object.keys(BUTTONS)) {
+    if (layout[id].hidden || id === 'swap') continue;
+    const { x, y, size } = placeButton(id, layout[id], w, h);
+    const inside = x + size / 2 > w - 0.47 * h && y + size / 2 > h * 0.56;
+    assert.ok(!inside, `${id} is in the thumb's way`);
   }
 });
 
@@ -55,6 +79,9 @@ test('an old saved layout picks up the new places, except where it was changed',
   assert.equal(c.layout.fire.hidden, true);
   assert.equal(c.layout.aim.x, BUTTONS.aim.x);
   assert.equal(c.layout.lethal.x, 70, 'moved by hand, so left alone');
+  const second = cleanControls({ layoutVersion: 2, layout: { jump: { ...old, x: 11, y: 28 }, crouch: { ...old, x: 26, y: 12, scale: 1.5 } } });
+  assert.equal(second.layout.jump.x, BUTTONS.jump.x);
+  assert.equal(second.layout.crouch.x, 26, 'resized by hand, so left alone');
   // Asking for the fire button back has to survive the next load.
   c.layout.fire.hidden = false;
   assert.equal(cleanControls(c).layout.fire.hidden, false);
