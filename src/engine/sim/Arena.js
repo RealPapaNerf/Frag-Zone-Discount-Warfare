@@ -87,7 +87,7 @@ export class Arena {
     }));
 
     /** Volumes you climb while inside. The rungs you see are decor. */
-    this.ladders = (mapDoc.ladders ?? []).map((l) => ({ box: aabbFromCenterSize(l.pos, l.size) }));
+    this.ladders = (mapDoc.ladders ?? []).map((l) => ({ box: aabbFromCenterSize(l.pos, l.size), face: l.face ?? null }));
 
     this.#buildGrid();
   }

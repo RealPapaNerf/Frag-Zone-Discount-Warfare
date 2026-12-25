@@ -55,6 +55,7 @@ try {
   check(Math.abs(saved.x - 11 - 60 / 3.9) < 1, `dragged jump button is saved (${saved.x.toFixed(1)} in from the edge)`);
 
   // --- a match
+  check(await page.locator('[data-t=fire]').isHidden(), 'no fire button under the right thumb');
   await page.selectOption('#m-mode', 'mom_comes_home');
   await page.tap('#m-start');
   await page.waitForFunction(() => window.game?.snapshot?.time > 0.5, { timeout: 30000 });
@@ -65,7 +66,13 @@ try {
   await page.evaluate(() => {
     const { world } = window.game.host;
     // Only the two of us, out on the lawn, and nobody shooting back.
-    for (const a of world.actors) if (a.isBot) world.controllers.delete(a.id);
+    // Without a last order to carry out, too, or they run off with it.
+    for (const a of world.actors) {
+      if (!a.isBot) continue;
+      world.controllers.delete(a.id);
+      world.commands.delete(a.id);
+      Object.assign(a.velocity, { x: 0, y: 0, z: 0 });
+    }
     const [player, bot] = [world.actorById('player'), world.actors.find((a) => a.isBot)];
     world.actors.filter((a) => a.isBot && a !== bot).forEach((a, i) => Object.assign(a.position, { x: 20 + i * 2, y: 0.1, z: 24 }));
     const put = (a, x, z) => { Object.assign(a.position, { x, y: 0.1, z }); Object.assign(a.prevPosition, a.position); };

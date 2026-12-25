@@ -100,7 +100,9 @@ cheap. Positions are centres; sizes are full extents. Y is up, metres.
 - `decor: [{shape, pos, size, rot?, material}]` is scenery with **no collision**:
   `box cylinder cone sphere gable`, `size` the bounding box, `rot` in degrees.
   If it looks like cover, put a brush inside it.
-- `ladders: [{pos, size}]` are volumes you climb. Any movement goes up; crouching
+- `ladders: [{pos, size, face?}]` are volumes you climb. `face: [x, z]` points at
+  the rungs: from the ground, only pushing that way climbs, so give it to any
+  ladder with a tunnel at the bottom. Any movement goes up; crouching
   or looking down goes down; jumping lets go.
 - `environment.horizon` and `environment.clouds` shape the sky.
 - `waypoints.autoLink.bodyRadius` refuses links a fighter would not fit down. Use

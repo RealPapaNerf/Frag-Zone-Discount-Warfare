@@ -137,7 +137,7 @@ function ladder(x, z, y0, y1, side, depth = 0.5) {
   for (const s of [-0.28, 0.28]) deco('box', lx + dz * s, y0, lz + dx * s, 0.07, y1 - y0, 0.07, 'timber');
   for (let y = y0 + 0.3; y < y1; y += 0.4) deco('box', lx, y, lz, dz ? 0.6 : 0.06, 0.06, dz ? 0.06 : 0.6, 'timber');
 }
-const climb = (x, z, w, d, y0, y1) => ladders.push({ pos: [r2(x), r2((y0 + y1) / 2), r2(z)], size: [w, r2(y1 - y0), d] });
+const climb = (x, z, w, d, y0, y1, face) => ladders.push({ pos: [r2(x), r2((y0 + y1) / 2), r2(z)], size: [w, r2(y1 - y0), d], face });
 
 /* ================= well house ================= */
 {
@@ -150,7 +150,7 @@ const climb = (x, z, w, d, y0, y1) => ladders.push({ pos: [r2(x), r2((y0 + y1) /
   // The flat roof, flipped open and leaning on the back.
   deco('box', x, 0.05, z - o - 0.45, 2.5, 2.3, 0.12, 'roofing', [-16, 0, 0]);
   ladder(x, z, DEEP, h, [0, -1], 0.78);
-  climb(x, z, 1.4, 1.4, DEEP, h + 0.5);
+  climb(x, z, 1.4, 1.4, DEEP, h + 0.5, [0, -1]);
   node('well_down', x, DEEP, z, 'tunnel'); node('well_up', x, 0, z + 2.3);
   link('well_down', 'well_up', 'ladder');
 }
@@ -163,16 +163,16 @@ function shed(name, [x, z], doorSide) {
   solid(x0, 0, z0, x1, h, z0 + 0.15, 'redwood');
   solid(x0, 0, z0, x0 + 0.15, h, z1, 'redwood'); solid(x1 - 0.15, 0, z0, x1, h, z1, 'redwood');
   const dx = x + doorSide * 1.4;
-  solid(x0, 0, z1 - 0.15, dx - 0.8, h, z1, 'redwood'); solid(dx + 0.8, 0, z1 - 0.15, x1, h, z1, 'redwood');
-  solid(dx - 0.8, 2.3, z1 - 0.15, dx + 0.8, h, z1, 'redwood');
+  solid(x0, 0, z1 - 0.15, dx - 1, h, z1, 'redwood'); solid(dx + 1, 0, z1 - 0.15, x1, h, z1, 'redwood');
+  solid(dx - 1, 2.35, z1 - 0.15, dx + 1, h, z1, 'redwood');
   roof(x, z, w + 0.5, d + 0.5, h, 1.3);
-  deco('box', dx + doorSide * 0.8, 0.15, z1 + 0.72, 0.08, 2.1, 1.4, 'white', [0, doorSide * 12, 0]);
+  deco('box', dx + doorSide, 0.15, z1 + 0.72, 0.08, 2.1, 1.4, 'white', [0, doorSide * 12, 0]);
   // Shelf and clutter along the back.
   box(x, 1, z0 + 0.45, w - 0.5, 0.08, 0.6, 'timber');
   for (const [i, m] of ['red', 'blue', 'yellow', 'metal'].entries()) deco('cylinder', x - 1.8 + i * 1.1, 1.08, z0 + 0.45, 0.35, 0.4, 0.35, m);
   box(x - doorSide * 2.1, 0.15, z1 - 0.9, 0.8, 0.8, 1.1, 'crate');
   ladder(x, z, DEEP, 0.15, [0, -1], 0.78);
-  climb(x, z, 1.4, 1.4, DEEP, 0.75);
+  climb(x, z, 1.4, 1.4, DEEP, 0.75, [0, -1]);
   node(`${name}_down`, x, DEEP, z, 'tunnel'); node(`${name}_in`, x + doorSide * 1.4, 0.15, z + 1.5);
   node(`${name}_out`, dx, 0, z1 + 1.8);
   link(`${name}_down`, `${name}_in`, 'ladder'); link(`${name}_in`, `${name}_out`);

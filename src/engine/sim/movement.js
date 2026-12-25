@@ -79,8 +79,12 @@ export function moveActor(actor, arena, intent, dt, rules) {
 
   // On a ladder: push any way to climb, crouch or look down to descend, let go to slide
   // slowly. Jumping lets go, so you can always throw yourself off one.
-  const ladder = mods.canMove && !intent.jump
+  let ladder = mods.canMove && !intent.jump
     && arena.ladderAt(playerBox(actor.position, actor.hitbox, scratchBox));
+  // Standing at the foot of one, only pushing at the rungs climbs. Any other
+  // way is you walking off down the tunnel.
+  if (ladder?.face && grounded
+    && wishDir.x * ladder.face[0] + wishDir.z * ladder.face[1] < 0.5) ladder = null;
   actor.onLadder = !!ladder;
   if (ladder) {
     const moving = wishDir.x !== 0 || wishDir.z !== 0;
@@ -161,27 +165,25 @@ function integrate(actor, arena, dt) {
   }
 }
 
-/** Lift the actor by up to stepHeight to clear a stair riser, then settle. */
+/**
+ * Step onto whatever is in the way, if its top is within stepHeight.
+ *
+ * Only as high as that top, never by the whole stepHeight first: that needs
+ * half a metre of spare headroom, and a doorway with a raised floor has none,
+ * so you could walk out of a shed but not into it.
+ */
 function tryStepUp(arena, pos, hitbox, stepHeight, grounded) {
   if (!grounded || stepHeight <= 0) return false;
   const originalY = pos.y;
-  pos.y += stepHeight;
-  if (collidesAt(arena, pos, hitbox)) {
-    pos.y = originalY;
-    return false;
+  // A riser can have another right behind it, so look again after each.
+  for (let i = 0; i < 4; i++) {
+    const hit = collidesAt(arena, pos, hitbox);
+    if (!hit) return true;
+    if (hit.box.max.y - originalY > stepHeight + 1e-6) break;
+    pos.y = hit.box.max.y;
   }
-  // Settle back down onto whatever we just climbed onto.
-  let drop = stepHeight;
-  while (drop > 0.02) {
-    pos.y -= drop;
-    if (collidesAt(arena, pos, hitbox)) {
-      pos.y += drop;
-      drop *= 0.5;
-    } else {
-      break;
-    }
-  }
-  return true;
+  pos.y = originalY;
+  return false;
 }
 
 function applyJumpPads(actor, arena) {

@@ -81,6 +81,9 @@ function validateMap(id, doc) {
       && chore.spots.every((s) => s?.length === 3),
       `maps/${id}: chore "${chore.id}" needs a list of spots`);
   }
+  for (const ladder of doc.ladders ?? []) {
+    check(ladder.face === undefined || ladder.face?.length === 2, `maps/${id}: a ladder's face needs [x, z]`);
+  }
   check(doc.driveway === undefined || doc.driveway?.length === 3, `maps/${id}: driveway needs [x,y,z]`);
   for (const stash of doc.stashes ?? []) {
     check(typeof stash.id === 'string' && stash.pos?.length === 3,

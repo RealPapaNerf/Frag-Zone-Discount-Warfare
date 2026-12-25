@@ -115,6 +115,42 @@ test('bots hide their weapons, do the chores, and arm themselves again', () => {
   assert.ok(world.actors.filter((a) => a.loadout.length).length >= 4, 'most are armed again');
 });
 
+/** Push a player in a straight line at a spot and say how close they got. */
+function walk(world, from, to) {
+  const player = world.actorById('p') ?? world.addActor({ id: 'p', name: 'P', characterId: 'grunt', loadout: ['rifle'] });
+  Object.assign(player.position, { x: from.x, y: from.y + 0.01, z: from.z });
+  Object.assign(player.velocity, { x: 0, y: 0, z: 0 });
+  player.grounded = true;
+  let best = Infinity;
+  for (let i = 0; i < 200 && best > 0.5; i++) {
+    const dx = to.x - player.position.x, dz = to.z - player.position.z;
+    best = Math.min(best, Math.hypot(dx, dz));
+    world.setCommand('p', { forward: 1, strafe: 0, yaw: Math.atan2(-dx, -dz), pitch: 0 });
+    world.step();
+  }
+  return best;
+}
+
+test('you can walk in and out of both sheds, off-centre, and out of every ladder shaft', () => {
+  const world = new World({ content, mapId: 'old_yard', modeId: 'deathmatch', seed: 1 });
+  const at = (id) => world.nav.byId.get(id).pos;
+  for (const shed of ['shedA', 'shedB']) {
+    for (const off of [-0.45, 0, 0.45]) {
+      const [out, inside] = [`${shed}_out`, `${shed}_in`].map((id) => ({ ...at(id), x: at(id).x + off }));
+      assert.ok(walk(world, out, inside) <= 0.5, `into ${shed}, ${off} off centre`);
+      assert.ok(walk(world, inside, out) <= 0.5, `out of ${shed}, ${off} off centre`);
+    }
+  }
+  for (const foot of ['shedA_down', 'shedB_down', 'well_down']) {
+    const node = world.nav.byId.get(foot);
+    for (const edge of world.nav.edges[node.index]) {
+      const next = world.nav.nodes[edge.to];
+      if (Math.abs(next.pos.y - node.pos.y) > 1) continue;
+      assert.ok(walk(world, node.pos, next.pos) <= 0.5, `${foot} to ${next.id}`);
+    }
+  }
+});
+
 test('bots can use every ladder, both ways', () => {
   for (const [low, high] of [['well_down', 'well_up'], ['shedA_down', 'shedA_in'], ['shedB_down', 'shedB_in'], ['fort_low', 'fort_top']]) {
     for (const [from, to] of [[low, high], [high, low]]) {

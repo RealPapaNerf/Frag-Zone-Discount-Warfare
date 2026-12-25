@@ -33,20 +33,32 @@ const DEFAULT_KEYS = {
 /** x: in from `edge` (or right of centre). y: up from the bottom. d: across. */
 export const BUTTONS = {
   stick: { name: 'Move', edge: 'l', x: 28, y: 28, d: 34, keep: true },
-  fire: { name: 'Fire', edge: 'r', x: 31, y: 35, d: 19 },
+  // Off unless you ask for it: auto-fire does the shooting, and this sat right
+  // where a thumb wants to look around. The left-hand one is still there.
+  fire: { name: 'Fire (right hand)', edge: 'r', x: 31, y: 35, d: 19, off: true },
   fireLeft: { name: 'Fire (left hand)', edge: 'l', x: 17, y: 62, d: 15 },
-  aim: { name: 'Aim', edge: 'r', x: 12, y: 48, d: 14 },
+  aim: { name: 'Aim', edge: 'r', x: 55, y: 48, d: 14 },
   jump: { name: 'Jump', edge: 'r', x: 11, y: 28, d: 14 },
   crouch: { name: 'Crouch', edge: 'r', x: 26, y: 12, d: 13 },
   reload: { name: 'Reload', edge: 'r', x: 46, y: 21, d: 12 },
   swap: { name: 'Next weapon', edge: 'r', x: 10, y: 10, d: 11 },
-  melee: { name: 'Quick melee', edge: 'r', x: 31, y: 56, d: 13 },
-  lethal: { name: 'Quick explosive', edge: 'r', x: 48, y: 50, d: 12 },
+  melee: { name: 'Quick melee', edge: 'r', x: 12, y: 48, d: 13 },
+  lethal: { name: 'Quick explosive', edge: 'r', x: 31, y: 54, d: 12 },
   use: { name: 'Use', edge: 'r', x: 49, y: 35, d: 12 },
   weapons: { name: 'Weapon cards', edge: 'c', x: 0, y: 7, d: 11 },
   scores: { name: 'Scores', edge: 'l', x: 8, y: 92, d: 10 },
   pause: { name: 'Pause', edge: 'r', x: 8, y: 92, d: 10, keep: true },
 };
+
+/** Where the first version put things. Saved like this, nobody chose it. */
+const FIRST_PLACES = { fire: [31, 35], aim: [12, 48], melee: [31, 56], lethal: [48, 50] };
+const LAYOUT_VERSION = 2;
+
+function untouched(id, saved) {
+  const was = FIRST_PLACES[id];
+  return !!was && saved.edge === 'r' && saved.x === was[0] && saved.y === was[1]
+    && saved.scale === 1 && saved.alpha === 0.8 && !saved.hidden;
+}
 
 export const AUTO_FIRE = { always: 'Hip and scope', aim: 'Only when aiming', off: 'Off' };
 
@@ -59,7 +71,7 @@ const number = (v, [lo, hi, fallback]) => (Number.isFinite(v) ? clamp(v, lo, hi)
 
 export function defaultLayout() {
   return Object.fromEntries(Object.entries(BUTTONS).map(([id, b]) =>
-    [id, { edge: b.edge, x: b.x, y: b.y, scale: 1, alpha: 0.8, hidden: false }]));
+    [id, { edge: b.edge, x: b.x, y: b.y, scale: 1, alpha: 0.8, hidden: !!b.off }]));
 }
 
 /** Whatever was saved, made safe: unknown things dropped, missing ones filled. */
@@ -69,6 +81,7 @@ export function cleanControls(raw) {
   for (const [id, base] of Object.entries(layout)) {
     const saved = from.layout?.[id];
     if (!saved || typeof saved !== 'object') continue;
+    if (from.layoutVersion !== LAYOUT_VERSION && untouched(id, saved)) continue;
     layout[id] = {
       edge: ['l', 'r', 'c'].includes(saved.edge) ? saved.edge : base.edge,
       x: number(saved.x, [-200, 400, base.x]),
@@ -94,6 +107,7 @@ export function cleanControls(raw) {
     crouchHold: !!from.crouchHold,
     keys,
     layout,
+    layoutVersion: LAYOUT_VERSION,
   };
 }
 

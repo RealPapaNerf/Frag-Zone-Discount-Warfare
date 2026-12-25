@@ -253,7 +253,7 @@ export class TouchControls {
       <button class="t-fold" aria-label="Fold this panel away">▲</button>`;
     this.root.append(panel);
     this.panel = panel;
-    this.#select('fire');
+    this.#select('aim');
     this.layout();
 
     const at = (sel) => panel.querySelector(sel);

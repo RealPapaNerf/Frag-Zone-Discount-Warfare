@@ -388,10 +388,11 @@ export class Bot {
   /** The next waypoint is up or down a ladder beside us: make for the rungs. */
   #ladderToward(world, self, vertical) {
     const p = self.position;
-    for (const { box } of world.arena.ladders) {
+    for (const { box, face } of world.arena.ladders) {
       const to = v3((box.min.x + box.max.x) / 2 - p.x, 0, (box.min.z + box.max.z) / 2 - p.z);
       if (length(to) > 3.4 || p.y > box.max.y + 1 || p.y < box.min.y - 1) continue;
       if (vertical > 0 && p.y > box.max.y - 1.2) continue; // nearly up: step off
+      if (face && length(to) < 0.35) return v3(face[0], 0, face[1]);
       return length(to) > 0.05 ? normalize(to, to) : v3(1, 0, 0);
     }
     return null;

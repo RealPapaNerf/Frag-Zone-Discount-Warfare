@@ -48,6 +48,18 @@ test('saved controls are cleaned, and the way out cannot be hidden', () => {
   assert.ok(!('nonsense' in c.layout));
 });
 
+test('an old saved layout picks up the new places, except where it was changed', () => {
+  const old = { edge: 'r', scale: 1, alpha: 0.8, hidden: false };
+  const layout = { fire: { ...old, x: 31, y: 35 }, aim: { ...old, x: 12, y: 48 }, lethal: { ...old, x: 70, y: 60 } };
+  const c = cleanControls({ layout });
+  assert.equal(c.layout.fire.hidden, true);
+  assert.equal(c.layout.aim.x, BUTTONS.aim.x);
+  assert.equal(c.layout.lethal.x, 70, 'moved by hand, so left alone');
+  // Asking for the fire button back has to survive the next load.
+  c.layout.fire.hidden = false;
+  assert.equal(cleanControls(c).layout.fire.hidden, false);
+});
+
 test('a key does one thing', () => {
   const keys = bindKey(cleanControls({}).keys, 'jump', 'KeyE');
   assert.deepEqual(keys.jump, ['KeyE']);
