@@ -89,6 +89,31 @@ cheap. Positions are centres; sizes are full extents. Y is up, metres.
 }
 ```
 
+### Dressing a map
+
+- `materials.<name>.surface` picks a texture painted in code by
+  `src/render/surfaces.js`: `plaster brick stone cobble concrete planks siding
+  shingle grass dirt leaves tiles fabric wallpaper metal plain`. The colour tints
+  it. Without `surface` the material's name is tried. `glow` lights it from
+  within, `opacity` makes it glass, and `hidden: true` is collision you cannot
+  see (map edges, the steps inside a pitched roof).
+- `decor: [{shape, pos, size, rot?, material}]` is scenery with **no collision**:
+  `box cylinder cone sphere gable`, `size` the bounding box, `rot` in degrees.
+  If it looks like cover, put a brush inside it.
+- `ladders: [{pos, size}]` are volumes you climb. Any movement goes up; crouching
+  or looking down goes down; jumping lets go.
+- `environment.horizon` and `environment.clouds` shape the sky.
+- `waypoints.autoLink.bodyRadius` refuses links a fighter would not fit down. Use
+  it (0.4) on any map with doorways, and tag indoor nodes `house`, `basement`,
+  `tunnel` or `trench` so bots do not cut the corners.
+
+`chores` and `stashes` make a map playable in Mom Comes Home. A chore is
+`{id, name, verb, points, secPerSpot, spots: [[x,y,z], ...]}`; exactly one should
+have `punishment: true`. A stash is `{id, name, pos}`. Supply at least one fewer
+ordinary chores than the most players you expect.
+
+`tools/make-old-yard-map.mjs` is the worked example of all of it.
+
 `tools/gen-blockout-arena.mjs` builds the shipped arena, including sampling
 the nav nodes off the geometry. The seeded map generator milestone grows out
 of that script.

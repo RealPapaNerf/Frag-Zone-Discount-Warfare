@@ -15,6 +15,9 @@ function minRangeFor(profile, weapon) {
 
 const DEG = Math.PI / 180;
 
+/** Waypoints you must actually reach: cutting the corner is walking into a wall. */
+const INDOORS = new Set(['house', 'basement', 'tunnel', 'trench']);
+
 /**
  * A bot is a command source, nothing more. It produces the same command object
  * a keyboard produces, so the simulation cannot tell the difference — which is
@@ -79,6 +82,10 @@ export class Bot {
     const engaged = target && target.alive && (now - this.targetLastSeenAt) < this.profile.forgetTargetSec;
     if (!engaged) this.targetId = null;
 
+    // Nobody shoots anybody while Mom is about.
+    const order = world.mom?.orderFor(self);
+    if (order) return this.#obey(world, self, order, dt, now);
+
     const weaponSlot = this.#chooseWeapon(world, self, engaged ? target : null);
     const desiredAim = this.#desiredAim(world, self, engaged ? target : null);
     this.desiredDir = desiredAim;
@@ -99,7 +106,8 @@ export class Bot {
       forward: movement.forward,
       strafe: movement.strafe,
       jump: movement.jump,
-      crouch: false,
+      // Only ever to climb down: see the ladder rule in movement.js.
+      crouch: this.#climbingDown(world, self),
       yaw,
       pitch,
       fire,
@@ -281,12 +289,16 @@ export class Bot {
         this.repathAt = 0;
         this.stuckTimer = 0;
         this.strafeSign *= -1;
+        this.sidestepUntil = now + 0.45;
       }
     } else {
       this.stuckTimer = 0;
     }
 
     if (self.grounded && this.rng.chance(this.profile.jumpChance * dt)) jump = true;
+    if (self.onLadder) jump = false; // jumping is how you let go
+
+    wish = this.#sidestep(wish, now);
 
     // Project the world-space wish direction into the command's local axes.
     const sin = Math.sin(yaw);
@@ -323,8 +335,86 @@ export class Bot {
     return length(wish) > 1e-3 ? normalize(wish, wish) : wish;
   }
 
+  /** Walk somewhere and press use on arrival, tapping rather than holding. */
+  #obey(world, self, order, dt, now) {
+    this.triggerDown = false;
+    this.targetId = null;
+    const to = order.pos;
+    const there = to && Math.hypot(to.x - self.position.x, to.z - self.position.z) < 1.1
+      && Math.abs(to.y - self.position.y) < 1.2;
+    let wish = v3();
+    let jump = false;
+    if (!there) {
+      if (to) {
+        const key = `${to.x},${to.y},${to.z}`;
+        if (key !== this.orderKey) { this.orderKey = key; this.repathAt = 0; }
+        this.lastKnownPos = to;
+        this.targetLastSeenAt = now;
+      } else if (this.orderKey) {
+        // Nowhere in particular to be: wander, do not go back to the last job.
+        this.orderKey = null;
+        this.lastKnownPos = null;
+        this.path = null;
+      }
+      wish = this.#patrolMove(world, self, now);
+      // The last step, from the nearest waypoint to the spot itself.
+      if (to && !this.path) {
+        wish = normalize(v3(), v3(to.x - self.position.x, 0, to.z - self.position.z));
+      }
+    }
+    const moved = distance(self.position, this.lastPos);
+    set(this.lastPos, self.position.x, self.position.y, self.position.z);
+    this.stuckTimer = length(wish) > 0.1 && moved < 1.2 * dt ? this.stuckTimer + dt : 0;
+    if (this.stuckTimer > 0.5) {
+      jump = !self.onLadder;
+      this.stuckTimer = 0;
+      this.repathAt = 0;
+      this.strafeSign *= -1;
+      this.sidestepUntil = now + 0.45;
+    }
+    wish = this.#sidestep(wish, now);
+    if (length(wish) > 0.1) this.desiredDir = wish;
+    this.#steerAim(this.desiredDir, dt);
+    const { yaw, pitch } = anglesFromDir(this.aimDir);
+    const sin = Math.sin(yaw), cos = Math.cos(yaw);
+    return {
+      forward: clamp(wish.x * -sin + wish.z * -cos, -1, 1),
+      strafe: clamp(wish.x * cos + wish.z * -sin, -1, 1),
+      jump, crouch: this.#climbingDown(world, self), yaw, pitch, fire: false,
+      use: !!(there && order.use && !self.usedLastTick),
+    };
+  }
+
+  /** The next waypoint is up or down a ladder beside us: make for the rungs. */
+  #ladderToward(world, self, vertical) {
+    const p = self.position;
+    for (const { box } of world.arena.ladders) {
+      const to = v3((box.min.x + box.max.x) / 2 - p.x, 0, (box.min.z + box.max.z) / 2 - p.z);
+      if (length(to) > 3.4 || p.y > box.max.y + 1 || p.y < box.min.y - 1) continue;
+      if (vertical > 0 && p.y > box.max.y - 1.2) continue; // nearly up: step off
+      return length(to) > 0.05 ? normalize(to, to) : v3(1, 0, 0);
+    }
+    return null;
+  }
+
+  /** Just been stuck: go round whatever it was, alternating sides. */
+  #sidestep(wish, now) {
+    if (now >= (this.sidestepUntil ?? 0) || length(wish) < 0.1) return wish;
+    const s = this.strafeSign;
+    return normalize(v3(), v3(wish.x * 0.2 - wish.z * s, 0, wish.z * 0.2 + wish.x * s));
+  }
+
+  /** Pressed before reaching the rungs, or the first tick on them goes up. */
+  #climbingDown(world, self) {
+    const node = this.path?.[this.pathIndex];
+    if (!node || node.pos.y >= self.position.y - 1) return false;
+    return self.onLadder || (!self.grounded && !!this.#ladderToward(world, self, node.pos.y - self.position.y));
+  }
+
   #patrolMove(world, self, now) {
-    if (!this.path || this.pathIndex >= this.path.length || now >= this.repathAt) {
+    // Never think again in mid-air or halfway up a ladder: the nearest waypoint flips from
+    // the bottom to the top, and so would the bot, for ever.
+    if (!this.path || this.pathIndex >= this.path.length || (now >= this.repathAt && self.grounded && !self.onLadder)) {
       this.#repath(world, self, now);
     }
     // Consume every node we are already standing on — a loop, with one repath
@@ -338,7 +428,13 @@ export class Bot {
       const flat = sub(v3(), node.pos, self.position);
       const vertical = flat.y;
       flat.y = 0;
-      if (length(flat) >= 1.6 || Math.abs(vertical) >= 2.2) {
+      const ladder = Math.abs(vertical) > 1.2 ? this.#ladderToward(world, self, vertical) : null;
+      if (ladder) return ladder;
+      // The foot of a ladder has to be stood on, not passed near.
+      const next = this.path[this.pathIndex + 1];
+      const close = next && next.pos.y - node.pos.y > 3 ? 0.5
+        : node.tags.some((t) => INDOORS.has(t)) ? 0.7 : 1.6;
+      if (length(flat) >= close || Math.abs(vertical) >= 2.2) {
         return normalize(flat, flat);
       }
       this.pathIndex += 1;
@@ -358,15 +454,19 @@ export class Bot {
     const nav = world.nav;
     if (nav.size === 0) { this.path = null; return; }
 
-    const from = nav.nearest(self.position);
+    const from = nav.nearestVisible(self.position, world.arena);
     // Head for the last place we saw someone, otherwise wander.
     const goalPos = this.lastKnownPos && (now - this.targetLastSeenAt) < 8 ? this.lastKnownPos : null;
-    const goal = goalPos ? nav.nearest(goalPos) : nav.randomNode(this.rng);
+    const goal = goalPos ? nav.nearestVisible(goalPos, world.arena) : nav.randomNode(this.rng);
     if (!from || !goal) { this.path = null; return; }
 
     const path = nav.findPath(from.id, goal.id);
     this.path = path && path.length > 1 ? path : (from === goal ? null : [goal]);
-    this.pathIndex = this.path && this.path[0] === from ? 1 : 0;
+    // Skip the node we are starting from, unless it is the foot of a ladder:
+    // that one has to be stood on, however close by we are.
+    const climbs = this.path?.[1] && this.path[1].pos.y - from.pos.y > 3;
+    this.pathIndex = this.path && this.path[0] === from && !climbs
+      && (!this.path[1] || nav.clear(self.position, this.path[1].pos, world.arena)) ? 1 : 0;
   }
 
   // --- shooting ------------------------------------------------------------

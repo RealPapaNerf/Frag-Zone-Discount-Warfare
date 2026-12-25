@@ -18,6 +18,7 @@ import { applyDamage } from './damage.js';
 import { buildRuleSet } from '../rules/RuleSet.js';
 import { PatchNotes } from '../rules/PatchNotes.js';
 import { WeaponOverlay } from '../rules/WeaponOverlay.js';
+import { MomVisit } from '../rules/MomVisit.js';
 import { NavGraph } from '../ai/NavGraph.js';
 
 /** How far you can reach to open a door or work a fixture. */
@@ -86,6 +87,9 @@ export class World {
       )
       : null;
 
+    // Mom Comes Home needs a mode that asks for her and a map with chores.
+    this.mom = mode.mom && this.arena.doc.chores?.length ? new MomVisit(this, mode.mom) : null;
+
     this.time = 0;
     this.tick = 0;
     this.spawnCursor = 0;
@@ -124,6 +128,7 @@ export class World {
     this.deployables.removeAllOwnedBy(id);
     this.controllers.delete(id);
     this.commands.delete(id);
+    this.mom?.onLeave(id);
     this.events.emit('actorLeave', { id });
   }
 
@@ -184,6 +189,7 @@ export class World {
     }
     actor.damageDebt = 0;
     actor.recomputeMods();
+    this.mom?.onRespawn(actor);
     this.events.emit('spawn', { id: actor.id, pos: { ...spawn.pos }, yaw: spawn.yaw });
   }
 
@@ -320,6 +326,7 @@ export class World {
     this.pickups.step(dt);
     this.#checkKillZ();
     this.#stepPatchNotes();
+    this.mom?.step(dt);
     this.match.step(dt);
     return this.events.queue.length;
   }
@@ -404,6 +411,7 @@ export class World {
       this.deployables.place({ owner: actor.id, ...place });
     }
     this.events.emit('fire', { shooter: actor.id, weapon: weapon.id, charge });
+    this.mom?.onShot(actor);
 
     // Firing dry starts the reload for you. Nobody enjoys discovering the
     // magazine was empty by pressing the trigger and hearing nothing.
@@ -527,6 +535,8 @@ export class World {
    */
   tryUse(actor) {
     if (!actor.alive) return null;
+    const chore = this.mom?.tryUse(actor);
+    if (chore) return chore;
     const origin = actor.eye(v3());
     const dir = actor.viewDir(v3());
 
@@ -602,6 +612,8 @@ export class World {
       wishDir,
       jump: !!cmd?.jump,
       crouch: !!cmd?.crouch,
+      // Look down a ladder and you climb down it.
+      lookingDown: actor.pitch < -0.6,
       aim: actor.aiming,
     };
     moveActor(actor, this.arena, intent, dt, this.rules);
@@ -887,6 +899,7 @@ export class World {
       pickups: this.pickups.snapshot(),
       match: this.match.snapshot(),
       patchNotes: this.patchNotes?.snapshot() ?? null,
+      mom: this.mom?.snapshot() ?? null,
     };
   }
 }

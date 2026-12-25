@@ -9,6 +9,9 @@
  * number up here and the whole map, waypoints included, rebuilds.
  *
  *   node tools/make-garden-map.mjs [outfile]
+ *
+ * CAREFUL: the shipped garden.json has since gained a doorway, a door, wall
+ * fixtures and pickups by hand. Running this over it throws them away.
  */
 import { writeFileSync } from 'node:fs';
 import { Arena } from '../src/engine/sim/Arena.js';
@@ -110,13 +113,15 @@ const doc = {
   killZ: -25,
   bounds: { min: [-40, -25, -40], max: [40, 30, 40] },
   environment: {
-    sky: '#2b3a42',
-    fog: { color: '#2b3a42', near: 60, far: 200 },
+    sky: '#4f8fd0',
+    horizon: '#cfdde2',
+    clouds: 0.45,
+    fog: { color: '#cfdde2', near: 70, far: 220 },
     ambient: { sky: '#cfe3f5', ground: '#5a6048', intensity: 2.0 },
     sun: { direction: [-0.4, -1, -0.35], color: '#fff1d6', intensity: 2.3 },
   },
   materials: {
-    floor: { color: '#6d7361', grid: true },
+    floor: { color: '#6f8a4e', surface: 'grass' },
     wall: { color: '#59616e' },
     deck: { color: '#929ba9' },
     stair: { color: '#8b94a2' },

@@ -112,7 +112,7 @@ Everything discussed so far, with refinements folded in. Grouped by category.
 - **Bargain Bin at Wally World** — its own shelf: the office gear plus the clearance-bin versions of the arena guns (doorbell, telescope, hairdryer, plunger, firework).
 - **Duct Tape** — a layer on top of any of the above, keeping that mode's shelf.
 
-Built so far: deathmatch, As Seen On TV, Construction Zone, Bargain Bin at Wally World.
+Built so far: deathmatch, As Seen On TV, Construction Zone, Bargain Bin at Wally World, Mom Comes Home (first version, 25 Dec 2026).
 
 ---
 
@@ -126,6 +126,15 @@ game mode ideas to label some of these game modes.
 ## GAME MODES — MOM COMES HOME: deathmatch or team deathmatch in a house map. once a game at a random point in the game
 
 Weapons: normal (the `arena` shelf), plus the chore weapons below.
+
+**Built 25 Dec 2026** on The Old Yard: the Mom Meter (as text; the game has no
+sound yet), hiding weapons and taking other people's, chores with one fewer than
+there are players, Mom walking about and catching people, being grounded to the
+log pile, chore points, and the scramble when she leaves. Chores: mow, dig, weed,
+toy bricks, dishes, homework, laundry.
+
+**Still to build:** the sounds, "Who left this out?", chore tools as weapons
+(mower, shovel, rake, weed whacker), and spectating as a poltergeist.
 
 - [k] **Mom Meter** — 15s warning, escalating audio (gravel, garage door, keys, "boys?").
 - [k] **Stash your weapon** in limited shared hiding spots (couch cushions, toy box, under bed, fridge). First one there gets it. You can hide your gun in someone *else's* spot to get them grounded.

@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "id": "mom_comes_home",
+  "name": "Mom Comes Home",
+  "description": "Deathmatch in the house until the car pulls in. Hide your weapon, look busy, and remember there is one chore too few.",
+  "weaponCategories": ["arena"],
+  "rules": {
+    "teams": false, "friendlyFire": false, "scoreLimit": 30, "timeLimitSec": 600,
+    "respawnDelaySec": 1.6, "scorePerKill": 1, "scorePerSuicide": -1
+  },
+  "mutators": [],
+  "mom": { "arrivesSec": [90, 240], "warningSec": 15, "homeSec": 50, "scrambleSec": 20, "speed": 4.2, "sightM": 16, "fovDeg": 130 }
+}

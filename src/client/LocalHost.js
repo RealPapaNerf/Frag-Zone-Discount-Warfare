@@ -121,6 +121,7 @@ export class LocalHost extends Host {
       actor.deaths = 0;
       this.world.respawn(actor, true);
     }
+    this.world.mom?.reset();
     this.world.match.state = 'active';
     this.world.match.elapsed = 0;
     this.world.match.winnerId = null;

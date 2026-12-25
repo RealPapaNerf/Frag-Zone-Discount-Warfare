@@ -1,5 +1,7 @@
 import * as THREE from 'three';
-import { mergeBoxes, makeGridTexture } from './geometry.js';
+import { mergeBoxes } from './geometry.js';
+import { SurfaceSet, surfaceFor, surfaceMetres } from './surfaces.js';
+import { buildDecor } from './decor.js';
 
 /**
  * Builds the visible arena from the same map document the Arena collision
@@ -7,16 +9,17 @@ import { mergeBoxes, makeGridTexture } from './geometry.js';
  * because anyone keeps them in sync by hand.
  */
 export class ArenaView {
-  constructor(mapDoc, arena) {
+  constructor(mapDoc, arena, { anisotropy = 4, bump = true } = {}) {
     this.group = new THREE.Group();
     this.group.name = 'arena';
     this.materials = [];
-    this.gridTexture = makeGridTexture();
+    this.surfaces = new SurfaceSet({ anisotropy, bump });
     this.padMeshes = [];
 
     this.arena = arena;
     this.doorMeshes = [];
     this.#buildBrushes(mapDoc, arena);
+    this.#buildDecor(mapDoc);
     this.#buildJumpPads(arena);
     this.#buildDoors(mapDoc, arena);
   }
@@ -29,11 +32,7 @@ export class ArenaView {
   #buildDoors(mapDoc, arena) {
     for (const door of arena.doors) {
       const def = mapDoc.materials?.[door.material] ?? { color: '#7d6b57' };
-      const material = new THREE.MeshLambertMaterial({
-        color: new THREE.Color(def.color),
-        map: this.gridTexture,
-      });
-      this.materials.push(material);
+      const material = this.surfaces.material(door.material, def);
       const [sx, sy, sz] = door.size;
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), material);
       mesh.name = `door:${door.id}`;
@@ -52,13 +51,32 @@ export class ArenaView {
 
     for (const [name, boxes] of byMaterial) {
       const def = mapDoc.materials?.[name] ?? { color: '#808080' };
-      const material = new THREE.MeshLambertMaterial({
-        color: new THREE.Color(def.color),
-        map: this.gridTexture,
-      });
-      this.materials.push(material);
-      const mesh = new THREE.Mesh(mergeBoxes(boxes), material);
+      // Collision only: the map edge, and the steps inside a pitched roof.
+      if (def.hidden) continue;
+      const material = this.surfaces.material(name, def);
+      const mesh = new THREE.Mesh(mergeBoxes(boxes, surfaceMetres(surfaceFor(name, def))), material);
+      mesh.castShadow = !material.transparent;
+      mesh.receiveShadow = true;
       mesh.name = `brushes:${name}`;
+      mesh.matrixAutoUpdate = false;
+      this.group.add(mesh);
+    }
+  }
+
+  /** Scenery with no collision, one draw call per material. */
+  #buildDecor(mapDoc) {
+    const byMaterial = new Map();
+    for (const item of mapDoc.decor ?? []) {
+      if (!byMaterial.has(item.material)) byMaterial.set(item.material, []);
+      byMaterial.get(item.material).push(item);
+    }
+    for (const [name, items] of byMaterial) {
+      const def = mapDoc.materials?.[name] ?? { color: '#808080' };
+      const material = this.surfaces.material(name, def);
+      const mesh = new THREE.Mesh(buildDecor(items, surfaceMetres(surfaceFor(name, def))), material);
+      mesh.name = `decor:${name}`;
+      mesh.castShadow = !material.transparent && !def.glow;
+      mesh.receiveShadow = true;
       mesh.matrixAutoUpdate = false;
       this.group.add(mesh);
     }
@@ -66,6 +84,7 @@ export class ArenaView {
 
   #buildJumpPads(arena) {
     for (const pad of arena.jumpPads) {
+      if (pad.hidden) continue; // the map draws its own, a trampoline say
       const size = {
         x: pad.box.max.x - pad.box.min.x,
         z: pad.box.max.z - pad.box.min.z,
@@ -111,6 +130,6 @@ export class ArenaView {
   dispose() {
     this.group.traverse((o) => o.geometry?.dispose());
     for (const m of this.materials) m.dispose();
-    this.gridTexture.dispose();
+    this.surfaces.dispose();
   }
 }

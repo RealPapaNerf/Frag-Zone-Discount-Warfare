@@ -83,7 +83,11 @@ export class Arena {
       box: aabbFromCenterSize(p.pos, p.size),
       launch: { x: p.launch[0], y: p.launch[1], z: p.launch[2] },
       color: p.color,
+      hidden: !!p.hidden,
     }));
+
+    /** Volumes you climb while inside. The rungs you see are decor. */
+    this.ladders = (mapDoc.ladders ?? []).map((l) => ({ box: aabbFromCenterSize(l.pos, l.size) }));
 
     this.#buildGrid();
   }
@@ -271,6 +275,11 @@ export class Arena {
       best = Math.min(best, distance(point, closestPoint(brush.box, point)));
     }
     return best;
+  }
+
+  ladderAt(box) {
+    for (const ladder of this.ladders) if (overlaps(box, ladder.box)) return ladder;
+    return null;
   }
 
   jumpPadAt(box) {

@@ -26,6 +26,7 @@ const SHOW_UI = process.argv.includes('--ui');
 // connection so the loading screen can be seen doing its job.
 const SLOW_NET = process.argv.includes('--slow');
 const MODE = process.argv.find((a) => a.startsWith('--mode='))?.slice(7);
+const MAP = process.argv.find((a) => a.startsWith('--map='))?.slice(6);
 const PORT = 4178;
 const OUT_DIR = 'tmp/smoke';
 
@@ -72,8 +73,11 @@ async function main() {
     ...(SYSTEM_CHROMIUM ? { executablePath: SYSTEM_CHROMIUM } : {}),
     args: [
       '--use-gl=angle',
-      '--use-angle=swiftshader',
-      '--enable-unsafe-swiftshader',
+      // --gpu: the machine's own graphics chip. Same checks, but a furnished
+      // map gets through its fifteen seconds in fifteen seconds.
+      ...(process.argv.includes('--gpu')
+        ? ['--use-angle=gl-egl', '--ignore-gpu-blocklist', '--enable-gpu']
+        : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']),
       '--disable-gpu-sandbox',
     ],
   });
@@ -135,6 +139,11 @@ async function main() {
     if (MODE) {
       await page.selectOption('#m-mode', MODE);
       console.log(`mode: ${MODE}`);
+    }
+
+    if (MAP) {
+      await page.selectOption('#m-map', MAP);
+      console.log(`map: ${MAP}`);
     }
 
     const matchStart = Date.now();
@@ -200,7 +209,9 @@ async function main() {
       problems.push(`no kills in ${WATCH_SECONDS}s — bots are shooting but never finishing`);
     }
     if (report.offMap.length) problems.push(`fell out of the map: ${report.offMap.join(', ')}`);
-    if (report.drawCalls > 60) problems.push(`${report.drawCalls} draw calls is too many for a blockout`);
+    // A furnished map spends more than a blockout, but it still has a budget.
+    const budget = MAP === 'old_yard' ? 150 : 60;
+    if (report.drawCalls > budget) problems.push(`${report.drawCalls} draw calls is over the budget of ${budget}`);
 
     // A fixed overview frame, for eyeballing map layout and lighting between
     // changes. Pausing first stops the loop overwriting it before capture.

@@ -2,6 +2,7 @@ import { v3, set, dot, length, clamp } from '../math/vec3.js';
 import { overlaps } from '../math/aabb.js';
 
 // Shared and never written to: a pinned actor's wish direction.
+const LADDER_SPEED = 5;
 const ZERO = Object.freeze({ x: 0, y: 0, z: 0 });
 
 /**
@@ -76,7 +77,22 @@ export function moveActor(actor, arena, intent, dt, rules) {
     accelerate(vel, wishDir, airSpeed, move.airAccel * rules.airAccelScale, dt);
   }
 
-  vel.y += arena.gravity * rules.gravityScale * dt;
+  // On a ladder: push any way to climb, crouch or look down to descend, let go to slide
+  // slowly. Jumping lets go, so you can always throw yourself off one.
+  const ladder = mods.canMove && !intent.jump
+    && arena.ladderAt(playerBox(actor.position, actor.hitbox, scratchBox));
+  actor.onLadder = !!ladder;
+  if (ladder) {
+    const moving = wishDir.x !== 0 || wishDir.z !== 0;
+    // Below the top you mostly go up, or a push would carry you out of the
+    // bottom of the shaft before you had climbed into it.
+    const drift = ladder.box.max.y - actor.position.y < 1.2 ? 3 : 1.2;
+    vel.x = wishDir.x * drift;
+    vel.z = wishDir.z * drift;
+    vel.y = intent.crouch || (moving && intent.lookingDown) ? -LADDER_SPEED : moving ? LADDER_SPEED : -1.2;
+  } else {
+    vel.y += arena.gravity * rules.gravityScale * dt;
+  }
   const terminal = 90;
   if (vel.y < -terminal) vel.y = -terminal;
 

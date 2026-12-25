@@ -5,6 +5,11 @@
  * Everything it shows comes from snapshots and events, so it works unchanged
  * whether the host is this tab or a peer.
  */
+import { markersFor } from '../../render/MomView.js';
+
+/** What you hear, by seconds left before she is through the door. */
+const ARRIVING = [[3, '“Boys?”'], [6, 'Keys in the lock.'], [10, 'The garage door is going up.'], [Infinity, 'Tires on the gravel.']];
+
 export class HUD {
   constructor(root) {
     this.root = root;
@@ -48,6 +53,8 @@ export class HUD {
 
         <div class="patch-notes" id="patch-notes"></div>
         <div class="patch-toast" id="patch-toast"></div>
+        <div class="mom-panel" id="mom-panel"></div>
+        <div class="mom-prompt" id="mom-prompt"></div>
         <div class="center-message" id="center-message"></div>
         <div class="scoreboard" id="scoreboard"></div>
       </div>
@@ -55,7 +62,7 @@ export class HUD {
     for (const id of ['crosshair', 'hitmarker', 'damage-flash', 'match-clock', 'match-score',
       'kill-feed', 'health', 'weapon-name', 'ammo', 'ammo-reserve', 'ammo-label',
       'reload-bar', 'charge-bar', 'statuses', 'patch-notes', 'patch-toast',
-      'center-message', 'scoreboard']) {
+      'mom-panel', 'mom-prompt', 'center-message', 'scoreboard']) {
       this.el[id] = this.root.querySelector(`#${id}`);
     }
   }
@@ -120,6 +127,49 @@ export class HUD {
     });
     if (this.killFeed.length > 6) this.killFeed.length = 6;
     this.#renderKillFeed();
+  }
+
+  /** A line in the feed that is not a kill. */
+  addNote(text) {
+    this.killFeed.unshift({ html: escapeHtml(text), until: performance.now() + 5500 });
+    if (this.killFeed.length > 6) this.killFeed.length = 6;
+    this.#renderKillFeed();
+  }
+
+  updateMom(snapshot, localId, doc) {
+    const mom = snapshot.mom;
+    const panel = this.el['mom-panel'], prompt = this.el['mom-prompt'];
+    const me = snapshot.actors.find((a) => a.id === localId);
+    const sentence = mom?.grounded.find((g) => g.id === localId);
+    const on = !!me && snapshot.match.state === 'active' && !!mom && (!!sentence || !['away', 'gone'].includes(mom.phase));
+    panel.classList.toggle('show', on);
+    if (!on) { prompt.classList.remove('show'); return; }
+
+    const left = Math.max(0, Math.ceil((mom.endsAt ?? 0) - snapshot.time));
+    const free = mom.chores.filter((c) => !c.by).length;
+    const mine = mom.chores.find((c) => c.by === localId);
+    let line = '', todo = '';
+    if (mom.phase === 'warning') line = `${ARRIVING.find(([s]) => left <= s)[1]} ${left}`;
+    else if (mom.phase === 'home') line = `MOM IS HOME ${left}`;
+    else if (mom.phase === 'scramble') line = `“Going to the store. Be good.” ${left}`;
+    if (sentence) {
+      line = 'YOU ARE GROUNDED';
+      todo = 'Haul the log pile. Follow the orange marker.';
+    } else if (mom.phase === 'scramble') todo = me.weapon ? '' : 'Grab a weapon. Any weapon.';
+    else todo = [me.weapon ? 'Hide your weapon (blue)' : '', mine ? (mine.done ? 'Chore done. Stay near it' : 'Do your chore (yellow)') : free ? `Find a chore (green), ${free} left` : 'No chores left. Stay out of sight'].filter(Boolean).join(' · ');
+    const html = `<div class="mom-line">${line}</div><div class="mom-todo">${todo}</div>`;
+    if (html !== this._momHtml) { this._momHtml = html; panel.innerHTML = html; }
+    panel.classList.toggle('home', mom.phase === 'home');
+    panel.classList.toggle('grounded', !!sentence);
+
+    const near = markersFor(doc, snapshot, localId)
+      .map((m) => ({ ...m, gap: Math.hypot(m.pos[0] - me.pos.x, m.pos[2] - me.pos.z) + (Math.abs(m.pos[1] - me.pos.y) > 1.6 ? 99 : 0) }))
+      .sort((a, b) => a.gap - b.gap)[0];
+    const show = near?.gap < 1.9;
+    prompt.classList.toggle('show', !!show);
+    if (!show) return;
+    const progress = near.kind === 'log' ? sentence.progress : near.kind === 'mine' && !mine.done ? mine.progress : null;
+    prompt.innerHTML = escapeHtml(near.label) + (progress === null ? '' : `<i style="transform:scaleX(${progress.toFixed(2)})"></i>`);
   }
 
   #renderKillFeed() {

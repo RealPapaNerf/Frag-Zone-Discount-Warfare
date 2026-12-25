@@ -68,6 +68,23 @@ function validateMap(id, doc) {
     check(pad.pos?.length === 3 && pad.size?.length === 3 && pad.launch?.length === 3,
       `maps/${id}: jump pad needs pos[3], size[3] and launch[3]`);
   }
+  for (const [i, ladder] of (doc.ladders ?? []).entries()) {
+    check(ladder.pos?.length === 3 && ladder.size?.length === 3,
+      `maps/${id}: ladder ${i} needs pos[3] and size[3]`);
+  }
+  for (const [i, item] of (doc.decor ?? []).entries()) {
+    check(item.pos?.length === 3 && item.size?.length === 3 && doc.materials?.[item.material],
+      `maps/${id}: decor ${i} needs pos[3], size[3] and a material the map defines`);
+  }
+  for (const chore of doc.chores ?? []) {
+    check(typeof chore.id === 'string' && chore.spots?.length > 0
+      && chore.spots.every((s) => s?.length === 3),
+      `maps/${id}: chore "${chore.id}" needs a list of spots`);
+  }
+  for (const stash of doc.stashes ?? []) {
+    check(typeof stash.id === 'string' && stash.pos?.length === 3,
+      `maps/${id}: stash "${stash.id}" needs pos[3]`);
+  }
   const ids = new Set();
   for (const node of doc.waypoints?.nodes ?? []) {
     check(node.pos?.length === 3, `maps/${id}: waypoint "${node.id}" needs pos[3]`);
@@ -212,6 +229,11 @@ function validateDeployable(id, doc) {
 }
 
 function validateMode(id, doc) {
+  if (doc.mom) {
+    const [soonest, latest] = doc.mom.arrivesSec ?? [];
+    check(soonest >= 0 && latest >= soonest, `modes/${id}: mom.arrivesSec must be [soonest, latest]`);
+    check(doc.mom.warningSec > 0 && doc.mom.homeSec > 0, `modes/${id}: mom needs warningSec and homeSec`);
+  }
   const spec = doc.patchNotes;
   if (!spec) return;
   check(spec.intervalSec > 0, `modes/${id}: patchNotes.intervalSec must be positive`);

@@ -6,6 +6,13 @@ import { v3, distance } from '../math/vec3.js';
  * mutually visible. Traversals that geometry cannot imply — jump pads, drops
  * off a ledge — are listed explicitly in the map JSON.
  */
+function clearFor(arena, from, to, radius) {
+  const d = { x: to.x - from.x, y: to.y - from.y, z: to.z - from.z };
+  const gap = Math.hypot(d.x, d.y, d.z);
+  if (gap < 1e-6) return true;
+  return !arena.raycast(from, { x: d.x / gap, y: d.y / gap, z: d.z / gap }, gap, radius);
+}
+
 export class NavGraph {
   constructor(doc = {}, arena = null) {
     const nodes = doc.nodes ?? [];
@@ -54,6 +61,8 @@ export class NavGraph {
           const from = { x: a.pos.x, y: a.pos.y + eye, z: a.pos.z };
           const to = { x: b.pos.x, y: b.pos.y + eye, z: b.pos.z };
           if (!arena.lineOfSight(from, to)) continue;
+          // A map with doorways can ask for links a body fits down.
+          if (cfg.bodyRadius && !clearFor(arena, from, to, cfg.bodyRadius)) continue;
         }
         this.#addEdge(i, j, dist, 'walk');
         this.#addEdge(j, i, dist, 'walk');
@@ -86,6 +95,31 @@ export class NavGraph {
       if (cost < bestCost) { bestCost = cost; best = node; }
     }
     return best;
+  }
+
+  /**
+   * Nearest node with nothing solid in the way. The plain nearest is often
+   * through a wall once a map has rooms, and a bot sent there walks into the
+   * plaster for ever.
+   */
+  nearestVisible(pos, arena) {
+    const ranked = this.nodes
+      .map((node) => ({ node, cost: distance(node.pos, pos) + Math.abs(node.pos.y - pos.y) * 3 }))
+      .sort((a, b) => a.cost - b.cost);
+    // First as wide as a body, then as thin as a glance: a line past a door
+    // frame is no use to somebody with shoulders.
+    for (const radius of [0.41, 0]) {
+      for (const { node, cost } of ranked.slice(0, 16)) {
+        if (cost < 0.3 || this.clear(pos, node.pos, arena, radius)) return node;
+      }
+    }
+    return ranked[0]?.node ?? null;
+  }
+
+  /** Could a body walk straight from one spot to the other? */
+  clear(from, to, arena, radius = 0.41) {
+    const lift = 0.95; // over a coffee table, under a door frame
+    return clearFor(arena, { x: from.x, y: from.y + lift, z: from.z }, { x: to.x, y: to.y + lift, z: to.z }, radius);
   }
 
   randomNode(rng) {

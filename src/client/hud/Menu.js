@@ -272,6 +272,12 @@ export class Menu {
     $('#m-map').onchange = (e) => { this.state.mapId = e.target.value; };
     $('#m-mode').onchange = (e) => {
       this.state.modeId = e.target.value;
+      // Mom needs a house to come home to.
+      const { maps, modes } = this.content;
+      if (modes[this.state.modeId]?.mom && !maps[this.state.mapId]?.chores?.length) {
+        this.state.mapId = Object.values(maps).find((m) => m.chores?.length)?.id ?? this.state.mapId;
+        $('#m-map').value = this.state.mapId;
+      }
       // Different modes offer different shelves, so the list is rebuilt and
       // anything the new mode disallows is unticked rather than silently kept.
       this.#reconcileLoadout();

@@ -153,6 +153,7 @@ export class Game {
     this.renderer.effects.syncPickups(this.snapshot.pickups, this.content.weapons);
     this.renderer.effects.update(dt);
     this.renderer.arenaView?.update(this.snapshot.time);
+    this.renderer.momView?.update(this.snapshot, this.host.localActorId, dt);
   }
 
   #drawFrame(dt, now) {
@@ -161,8 +162,8 @@ export class Game {
     // one — the view model and the ammo panel both key off this.
     const weapon = me ? this.host.weaponById?.(me.weapon) ?? this.content.weapons[me.weapon] : null;
     this.renderer.viewModel.setWeapon(weapon);
-    // No floating gun while you wait to respawn.
-    this.renderer.viewModel.root.visible = me?.alive ?? false;
+    // No floating gun while you wait to respawn, or once it is in the oven.
+    this.renderer.viewModel.root.visible = !!me?.alive && !!weapon;
 
     const character = this.content.characters[me?.characterId ?? this.settings.characterId];
     const eyeHeight = character.hitbox.eyeHeight;
@@ -199,6 +200,7 @@ export class Game {
     this.renderer.render(dt, { position: pos, yaw: this.input.yaw, pitch: this.input.pitch, fov });
 
     this.hud.update(this.snapshot, this.host.localActorId, weapon, now);
+    this.hud.updateMom(this.snapshot, this.host.localActorId, this.host.arena.doc);
     this.hud.setScoreboardVisible(
       this.input.scoreboardHeld || this.snapshot.match.state === 'over',
       this.snapshot, this.host.localActorId,
@@ -260,6 +262,9 @@ export class Game {
         case 'reloadEnd':
           // Only the last shell of a single-round reload gets the thunk.
           if (event.id === localId && event.done) this.renderer.viewModel.onReloadDone?.();
+          break;
+        case 'momGrounded':
+          this.hud.addNote(`${event.id === localId ? 'You' : event.name} got grounded (${event.reason})`);
           break;
         case 'patchNote':
           this.hud.showPatchNote(event);
