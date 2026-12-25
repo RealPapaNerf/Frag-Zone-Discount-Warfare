@@ -38,6 +38,7 @@ export class Actor {
     this.groundedPrev = false;
     this.aiming = false;
     this.onPad = false;
+    this.flying = null; // thrown off a swing and not down yet
     this.jumpCooldown = 0;
     this.landingSpeed = 0;
 

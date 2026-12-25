@@ -180,6 +180,37 @@ try {
   check(climb.climbed > 2 && climb.eyeMax < climb.bodyMax * 0.65,
     `stairs are smooth (climbed ${climb.climbed.toFixed(1)} m, biggest jolt ${climb.eyeMax.toFixed(2)} m, was ${climb.bodyMax.toFixed(2)})`);
 
+  // --- the swings, all by thumb
+  await page.evaluate(() => {
+    const { game } = window;
+    const p = game.host.world.actorById('player'), { pivot } = game.host.world.arena.swings[0];
+    Object.assign(p.position, { x: pivot.x - 1.2, y: 0.05, z: pivot.z }); Object.assign(p.velocity, { x: 0, y: 0, z: 0 });
+    game.input.setLook(-Math.PI / 2, 0);
+  });
+  await page.waitForTimeout(250);
+  await page.screenshot({ path: `${OUT}/7-swing-prompt.png` });
+  check(/get on the swing/.test(await page.textContent('#mom-prompt.show').catch(() => '')), 'the swing says you can get on');
+  await page.touchscreen.tap(...await centre('use'));
+  await page.waitForTimeout(150);
+  check(await page.evaluate(() => window.game.snapshot.swings[0].by === 'player'), 'Use gets you on the swing');
+  const [px, py] = await centre('stick');
+  await touch('touchStart', [[px, py]]);
+  await touch('touchMove', [[px, py - 40]]);
+  await page.waitForFunction(() => window.game.snapshot.swings[0].power > 0.95, null, { timeout: 9000 }).catch(() => {});
+  await page.waitForFunction(() => window.game.snapshot.swings[0].angle < -0.9, null, { timeout: 5000, polling: 'raf' }).catch(() => {});
+  await page.screenshot({ path: `${OUT}/8-swinging.png` });
+  await page.waitForFunction(() => { const s = window.game.snapshot.swings[0]; return s.angle > 0.2 && s.angle < 0.7; }, null, { timeout: 5000, polling: 'raf' }).catch(() => {});
+  const leftFrom = (await me()).pos.x;
+  const [ux, uy] = await centre('jump');
+  await touch('touchStart', [[px, py - 40], [ux, uy]]);
+  await page.waitForTimeout(80);
+  await touch('touchEnd', []);
+  await page.waitForTimeout(700);
+  await page.screenshot({ path: `${OUT}/9-flying.png` });
+  await page.waitForTimeout(1500);
+  const flew = (await me()).pos.x - leftFrom;
+  check(flew > 25, `jumping off flies across the map (${flew.toFixed(0)} m)`);
+
   // --- the Suburban
   await page.evaluate(() => { window.game.host.world.mom.endsAt = 0; });
   await page.waitForTimeout(1200);

@@ -87,6 +87,11 @@ export class Arena {
       boost: p.boost ?? null,
     }));
 
+    /** Hung from `pos`, swinging along X. See swings.js. */
+    this.swings = (mapDoc.swings ?? []).map((s) => ({
+      pivot: { x: s.pos[0], y: s.pos[1], z: s.pos[2] }, length: s.length,
+    }));
+
     /** Volumes you climb while inside. The rungs you see are decor. */
     this.ladders = (mapDoc.ladders ?? []).map((l) => ({ box: aabbFromCenterSize(l.pos, l.size), face: l.face ?? null }));
 

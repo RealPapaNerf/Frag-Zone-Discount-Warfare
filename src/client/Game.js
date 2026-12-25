@@ -229,6 +229,7 @@ export class Game {
 
   #updateViews(dt) {
     const alpha = this.host.alpha;
+    const drawnAt = new Map();
     for (const actor of this.snapshot.actors) {
       const view = this.renderer.actorViews.get(actor.id);
       if (!view) continue;
@@ -239,6 +240,7 @@ export class Game {
         y: actor.prevPos.y + (actor.pos.y - actor.prevPos.y) * alpha,
         z: actor.prevPos.z + (actor.pos.z - actor.prevPos.z) * alpha,
       };
+      drawnAt.set(actor.id, pos);
       view.setStatus?.(actor.effects, this.content.effects);
       view.update(actor, pos, dt);
     }
@@ -248,6 +250,7 @@ export class Game {
     this.renderer.effects.update(dt);
     this.renderer.arenaView?.update(this.snapshot.time);
     this.renderer.momView?.update(this.snapshot, this.host.localActorId, dt);
+    this.renderer.swingView?.update(this.snapshot, drawnAt, dt);
   }
 
   #drawFrame(dt, now) {
@@ -299,6 +302,7 @@ export class Game {
 
     this.hud.update(this.snapshot, this.host.localActorId, weapon, now);
     this.hud.updateMom(this.snapshot, this.host.localActorId, this.host.arena.doc);
+    this.hud.updateSwing(this.snapshot, this.host.localActorId, this.host.arena.swings);
     const over = this.snapshot.match.state === 'over';
     const hosting = !('connected' in this.host); // a guest cannot restart the match
     if (this.input.touchMode) {

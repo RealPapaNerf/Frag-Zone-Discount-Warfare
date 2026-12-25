@@ -119,7 +119,7 @@ export class HUD {
   addKill(entry, localId) {
     const attacker = entry.attackerName ?? '';
     const self = entry.attacker === null || entry.attacker === entry.victim;
-    const verb = entry.cause === 'fall' ? 'fell' : self ? 'blew up' : (entry.headshot ? '🎯' : '→');
+    const verb = entry.cause === 'fall' ? 'fell' : entry.cause === 'slam' ? 'landed on' : self ? 'blew up' : (entry.headshot ? '🎯' : '→');
 
     this.killFeed.unshift({
       html: self
@@ -176,6 +176,26 @@ export class HUD {
     if (!show) return;
     const progress = near.kind === 'log' ? sentence.progress : near.kind === 'mine' && !mine.done ? mine.progress : null;
     prompt.innerHTML = escapeHtml(this.touch ? near.label.replace(/^E: /, 'Use: ') : near.label) + (progress === null ? '' : `<i style="transform:scaleX(${progress.toFixed(2)})"></i>`);
+  }
+
+  /** Shares the prompt with Mom, who goes first unless you are on the swing. */
+  updateSwing(snapshot, localId, swings) {
+    const prompt = this.el['mom-prompt'];
+    const me = snapshot.actors.find((a) => a.id === localId);
+    if (!me?.alive || !snapshot.swings?.length || snapshot.match.state !== 'active') return;
+    const riding = snapshot.swings.find((s) => s.by === localId);
+    let text;
+    if (riding) text = riding.power < 0.95 ? 'Push to go higher · Jump to fly' : 'Full height! Aim and jump';
+    else {
+      if (prompt.classList.contains('show')) return;
+      const near = swings.some(({ pivot, length }, i) => !snapshot.swings[i]?.by
+        && Math.hypot(me.pos.x - pivot.x, me.pos.z - pivot.z) < 2.2 && Math.abs(me.pos.y - pivot.y + length) < 1.6);
+      if (!near) return;
+      text = `${this.touch ? 'Use' : 'E'}: get on the swing`;
+    }
+    prompt.innerHTML = escapeHtml(text) + (riding ? `<i style="transform:scaleX(${riding.power})"></i>` : '');
+    prompt.classList.add('show');
+    this.useReady = true;
   }
 
   #renderKillFeed() {

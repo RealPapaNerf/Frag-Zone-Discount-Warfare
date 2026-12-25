@@ -6,6 +6,7 @@ import { Actor } from './Actor.js';
 import { Match } from './Match.js';
 import { ProjectileSystem } from './projectiles.js';
 import { DeployableSystem } from './deployables.js';
+import { SwingSystem } from './swings.js';
 import { PickupSystem } from './pickups.js';
 import { moveActor } from './movement.js';
 import {
@@ -71,6 +72,7 @@ export class World {
     this.projectiles = new ProjectileSystem(this);
     this.deployables = new DeployableSystem(this);
     this.pickups = new PickupSystem(this);
+    this.swings = new SwingSystem(this);
     // Reused each tick so doors do not allocate a box per player per frame.
     this.#doorBlockers = [];
     this.match = new Match(this);
@@ -129,6 +131,7 @@ export class World {
     this.controllers.delete(id);
     this.commands.delete(id);
     this.mom?.onLeave(id);
+    this.swings.release(id);
     this.events.emit('actorLeave', { id });
   }
 
@@ -174,6 +177,7 @@ export class World {
     actor.armor = actor.character.armor ?? 0;
     actor.grounded = false;
     actor.onPad = false;
+    actor.flying = null;
     actor.lastAttacker = null;
     actor.weaponIndex = 0;
     actor.spawnProtectUntil = this.time + (initial ? 0 : 0.6);
@@ -197,6 +201,7 @@ export class World {
     if (!actor.alive) return;
     actor.alive = false;
     actor.health = 0;
+    this.swings.release(actor.id);
     actor.respawnAt = this.time + this.rules.respawnDelaySec;
 
     if (this.rules.dropOnDeath) this.pickups.dropLoadout(actor, { liveAfterSec: 0.6 });
@@ -321,6 +326,7 @@ export class World {
     }
     this.arena.stepDoors(dt, this.#doorBlockers);
 
+    this.swings.step(dt);
     this.projectiles.step(dt);
     this.deployables.step(dt);
     this.pickups.step(dt);
@@ -535,6 +541,8 @@ export class World {
    */
   tryUse(actor) {
     if (!actor.alive) return null;
+    // Getting off comes first, so nothing in reach can trap you on it.
+    if (this.swings.of(actor.id)) return this.swings.tryUse(actor);
     const chore = this.mom?.tryUse(actor);
     if (chore) return chore;
     const origin = actor.eye(v3());
@@ -548,6 +556,9 @@ export class World {
       });
       return { kind: 'door', id: door.id, open };
     }
+
+    const swing = this.swings.tryUse(actor);
+    if (swing) return swing;
 
     // Fixtures are reached by standing near them, because a socket in a wall
     // is a much smaller target than a door.
@@ -616,7 +627,7 @@ export class World {
       lookingDown: actor.pitch < -0.6,
       aim: actor.aiming,
     };
-    moveActor(actor, this.arena, intent, dt, this.rules);
+    if (!this.swings.ride(actor, intent, dt)) moveActor(actor, this.arena, intent, dt, this.rules);
 
     for (const e of actor.events) {
       this.events.emit(e.type === 'jump' ? 'jump' : e.type, { id: actor.id, ...e });
@@ -900,6 +911,7 @@ export class World {
       match: this.match.snapshot(),
       patchNotes: this.patchNotes?.snapshot() ?? null,
       mom: this.mom?.snapshot() ?? null,
+      swings: this.swings.snapshot(),
     };
   }
 }

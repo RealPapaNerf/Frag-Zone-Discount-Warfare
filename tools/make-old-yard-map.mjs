@@ -16,7 +16,7 @@ import { generateWaypoints } from '../src/editor/waypoints.js';
 const out = process.argv[2] ?? new URL('../public/data/maps/old_yard.json', import.meta.url).pathname;
 const r2 = (v) => Math.round(v * 100) / 100;
 
-const brushes = [], decor = [], ladders = [], jumpPads = [], spawns = [], nodes = [], links = [];
+const brushes = [], decor = [], ladders = [], jumpPads = [], swings = [], spawns = [], nodes = [], links = [];
 const EDGE = { x0: -44, x1: 44, z0: -60, z1: 36 };
 const FLOOR = 0.5;      // the house floor, one step up from the grass
 const CEIL = 3.5;
@@ -470,8 +470,14 @@ for (let i = 0; i < 8; i++) deco('cylinder', -7.6 + i * 1.8, i % 2 ? 0.35 : 0, -
   const [x, z] = [-23.5, -25];
   for (const s of [-2.2, 2.2]) for (const q of [-0.28, 0.28]) box(x + q, 0, z + s, 0.2, 3.8, 0.36, 'timber');
   box(x, 3.4, z + 0.9, 0.38, 0.38, 6.8, 'timber');
-  for (const s of [-0.9, 0.9]) { for (const q of [-0.28, 0.28]) deco('cylinder', x, 0.65, z + s + q, 0.03, 2.8, 0.03, 'metal'); deco('box', x, 0.6, z + s, 0.25, 0.06, 0.66, 'dark'); }
-  deco('cylinder', x, 0.65, z + 3.9, 0.05, 2.8, 0.05, 'rope'); deco('cylinder', x, 0.6, z + 3.9, 0.55, 0.07, 0.55, 'red');
+  // Parts hang from the pivot, because these move. Keep 3 m either side clear.
+  const rope = (q, d, material) => ({ shape: 'cylinder', pos: [0, -1.4, q], size: [d, 2.8, d], material });
+  for (const s of [-0.9, 0.9]) {
+    swings.push({ pos: [x, 3.42, z + s], length: 2.8, parts: [rope(-0.28, 0.03, 'metal'), rope(0.28, 0.03, 'metal'),
+      { shape: 'box', pos: [0, -2.8, 0], size: [0.25, 0.06, 0.66], material: 'dark' }] });
+  }
+  swings.push({ pos: [x, 3.42, z + 3.9], length: 2.8, parts: [rope(0, 0.05, 'rope'),
+    { shape: 'cylinder', pos: [0, -2.8, 0], size: [0.55, 0.07, 0.55], material: 'red' }] });
 }
 // Trampolines that work.
 for (const [x, z] of [[-13.6, -14.4], [-8, -14.4]]) {
@@ -590,7 +596,7 @@ const doc = {
     clip: { color: '#ff00ff', hidden: true },
   },
   driveway: [22, 1, -4], // where you hear Mom pull in
-  brushes, decor, ladders, jumpPads, spawns, pickups, chores, stashes, doors: [], fixtures: [],
+  brushes, decor, ladders, jumpPads, swings, spawns, pickups, chores, stashes, doors: [], fixtures: [],
   waypoints: { autoLink: { maxDistance: 8.2, maxStepUp: 0.6, requireLineOfSight: true, eyeHeight: 0.9, bodyRadius: 0.4 }, nodes: [], links: [] },
 };
 

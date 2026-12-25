@@ -70,6 +70,11 @@ function validateMap(id, doc) {
     check(pad.pos?.length === 3 && pad.size?.length === 3 && pad.launch?.length === 3,
       `maps/${id}: jump pad needs pos[3], size[3] and launch[3]`);
   }
+  for (const [i, swing] of (doc.swings ?? []).entries()) {
+    check(swing.pos?.length === 3 && swing.length > 0 && swing.parts?.length > 0
+      && swing.parts.every((p) => p.pos?.length === 3 && p.size?.length === 3 && doc.materials?.[p.material]),
+      `maps/${id}: swing ${i} needs pos[3], a length, and parts with pos[3], size[3] and a material`);
+  }
   for (const [i, ladder] of (doc.ladders ?? []).entries()) {
     check(ladder.pos?.length === 3 && ladder.size?.length === 3,
       `maps/${id}: ladder ${i} needs pos[3] and size[3]`);

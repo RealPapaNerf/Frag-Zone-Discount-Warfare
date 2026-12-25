@@ -106,6 +106,9 @@ cheap. Positions are centres; sizes are full extents. Y is up, metres.
   or looking down goes down; jumping lets go.
 - A jump pad with `boost: [first, add, most]` is a trampoline: jump as you land and
   you leave at `first` m/s, `add` faster for each jump in a row, up to `most`.
+- `swings`: `{pos, length, parts}`, hung from `pos` and swinging along X. `parts` are
+  decor pieces placed relative to the pivot. Keep the arc clear of brushes: a rider is
+  not stopped by walls until they jump off. Tuning is in `src/engine/sim/swings.js`.
 - `environment.horizon` and `environment.clouds` shape the sky.
 - `waypoints.autoLink.bodyRadius` refuses links a fighter would not fit down. Use
   it (0.4) on any map with doorways, and tag indoor nodes `house`, `basement`,

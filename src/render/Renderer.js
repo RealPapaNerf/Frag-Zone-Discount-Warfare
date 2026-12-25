@@ -3,6 +3,7 @@ import { ViewModel } from './ViewModel.js';
 import { Effects } from './Effects.js';
 import { ArenaView } from './ArenaView.js';
 import { MomView } from './MomView.js';
+import { SwingView } from './SwingView.js';
 import { makeSky } from './Sky.js';
 import { ActorView } from './ActorView.js';
 import { loadFaceImage } from './charTexture.js';
@@ -143,6 +144,10 @@ export class Renderer {
       this.momView = new MomView(mapDoc);
       this.scene.add(this.momView.group);
     }
+    if (mapDoc.swings?.length) {
+      this.swingView = new SwingView(mapDoc);
+      this.scene.add(this.swingView.group);
+    }
   }
 
   /** Wrap the sun's shadow camera around the map, whatever size it is. */
@@ -174,6 +179,11 @@ export class Renderer {
       this.scene.remove(this.momView.group);
       this.momView.dispose();
       this.momView = null;
+    }
+    if (this.swingView) {
+      this.scene.remove(this.swingView.group);
+      this.swingView.dispose();
+      this.swingView = null;
     }
     for (const [, view] of this.actorViews) {
       this.scene.remove(view.group);
