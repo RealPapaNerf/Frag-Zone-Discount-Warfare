@@ -129,7 +129,7 @@ export function hostRoom(roomName, peerHost, { onRoster = () => {} } = {}) {
  * Join a room and wait for whoever is hosting to introduce themselves.
  * @returns {Promise<{transport: Transport, room: object, close: Function}>}
  */
-export function joinHostedRoom(roomName, { timeoutMs = 25000 } = {}) {
+export function joinHostedRoom(roomName, { timeoutMs = 25000, signal = null } = {}) {
   const { room, channel, claim } = connect(roomName);
   let transport = null;
 
@@ -138,10 +138,17 @@ export function joinHostedRoom(roomName, { timeoutMs = 25000 } = {}) {
   };
 
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => {
-      try { room.leave(); } catch { /* nothing to leave */ }
-      reject(new Error(`nobody is hosting "${roomName}" — check the name, and that they pressed Host first`));
-    }, timeoutMs);
+    // Leaving takes a moment, and joining again before it is done gets you the
+    // room you are on your way out of.
+    const giveUp = async (error) => {
+      clearTimeout(timer);
+      claim.onMessage = () => {};
+      try { await room.leave(); } catch { /* nothing to leave */ }
+      reject(error);
+    };
+    const timer = setTimeout(() => giveUp(
+      new Error(`nobody is hosting "${roomName}" — check the name, and that they pressed Host first`)), timeoutMs);
+    signal?.addEventListener('abort', () => { if (!transport) giveUp(new Error('cancelled')); }, { once: true });
 
     claim.onMessage = (data, { peerId }) => {
       if (!data?.host || transport) return;
@@ -151,9 +158,9 @@ export function joinHostedRoom(roomName, { timeoutMs = 25000 } = {}) {
       resolve({
         transport,
         room,
-        close() {
+        async close() {
           transport.close();
-          try { room.leave(); } catch { /* already gone */ }
+          try { await room.leave(); } catch { /* already gone */ }
         },
       });
     };

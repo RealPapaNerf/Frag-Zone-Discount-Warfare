@@ -3,6 +3,7 @@ import { preloadCharacterModel } from '../render/CharacterModel.js';
 import { preloadWeaponModels } from '../render/WeaponModels.js';
 import { Input } from './Input.js';
 import { TouchControls } from './TouchControls.js';
+import { whileHidden } from './background.js';
 import { AutoFire, enemyUnderCrosshair } from './AutoFire.js';
 import { Sound } from './Sound.js';
 import { HUD } from './hud/HUD.js';
@@ -43,11 +44,20 @@ export class Game {
       if (this.running && !this.paused && this.sound.ctx?.state !== 'running') this.sound.unlock();
     };
     window.addEventListener('pointerdown', this._onPointer, true);
+    // Lifting a finger is what a phone counts as a tap. Somebody who came in
+    // by a link has not made one yet, so sound and full screen wait for it.
+    this._onTap = () => {
+      if (!this.running || this.paused || !this.input.touchMode || this.fullscreenAsked) return;
+      this.sound.unlock();
+      this.#goFullscreen();
+    };
+    window.addEventListener('pointerup', this._onTap, true);
     // A phone call or a glance at a message: nothing unlocks a pointer for us.
     this._onHidden = () => {
       if (document.hidden && this.input.touchMode && !this.paused) this.#onPointerLost();
     };
     document.addEventListener('visibilitychange', this._onHidden);
+    this._stopHidden = whileHidden((dt) => this.#serveGuests(dt));
 
     this.host = null;
     this.running = false;
@@ -128,6 +138,8 @@ export class Game {
   #onPointerLost() {
     if (!this.running) return;
     this.paused = true;
+    // Or the host keeps you running in whatever direction you last pushed.
+    if (!this.host.isAuthority) this.host.sendCommand({ forward: 0, strafe: 0 });
     this.sound.pause();
     this.#letGo();
     this.onPauseChange(true);
@@ -141,6 +153,18 @@ export class Game {
     this.#takeControl();
   }
 
+  /**
+   * Your pause is not everybody's. With guests in the match it carries on while
+   * you are in the menu or another app, and your fighter just stands there.
+   */
+  #serveGuests(dt) {
+    if (!this.running || !this.paused || !this.host?.peers?.size) return;
+    this.host.sendCommand({ forward: 0, strafe: 0 });
+    // In small bites, so a slow timer does not leave a backlog to race through.
+    for (let left = Math.min(dt, 1); left > 0; left -= 0.1) this.host.update(Math.min(left, 0.1));
+    this.host.drainEvents(); // which is also what queues them for the guests
+  }
+
   /** Mouse gets captured; thumbs get their buttons and as much screen as we can. */
   #takeControl() {
     const touch = this.lastPointer === 'touch';
@@ -151,6 +175,11 @@ export class Game {
     this.trigger.reset();
     this.input.autoFire = false;
     if (!touch) { this.input.requestLock(); return; }
+    this.#goFullscreen();
+  }
+
+  #goFullscreen() {
+    this.fullscreenAsked = !!navigator.userActivation?.isActive;
     // iPhones allow neither, and the game is fine without.
     document.documentElement.requestFullscreen?.({ navigationUI: 'hide' })
       .then(() => screen.orientation?.lock?.('landscape')).catch(() => {});
@@ -211,7 +240,7 @@ export class Game {
 
     const dt = Math.min((now - this.lastFrame) / 1000, 0.1);
     this.lastFrame = now;
-    if (this.paused) return;
+    if (this.paused) { this.#serveGuests(dt); return; }
 
     this.#autoFire(dt);
     const command = this.input.takeCommand();
@@ -307,7 +336,7 @@ export class Game {
     const hosting = !('connected' in this.host); // a guest cannot restart the match
     if (this.input.touchMode) {
       this.touch.update({
-        me, weapons: (id) => this.content.weapons[id], canRematch: over && hosting, useReady: this.hud.useReady,
+        inviting: this.host.peers?.size === 0, me, weapons: (id) => this.content.weapons[id], canRematch: over && hosting, useReady: this.hud.useReady,
       });
     }
     this.hud.setScoreboardVisible(
@@ -320,6 +349,8 @@ export class Game {
       this.hud.setMessage(
         `<strong>${winner?.id === this.host.localActorId ? 'YOU WIN' : `${winner?.name ?? '—'} WINS`}</strong>`
         + (this.input.touchMode ? '' : '<small>press R for a rematch</small>'), 'big');
+    } else if (this.host.sinceSnapshot > 3) {
+      this.hud.setMessage('<strong>WAITING FOR THE HOST</strong><small>they may have switched to another app</small>');
     } else if (me && !me.alive) {
       const wait = Math.max(0, me.respawnAt - this.snapshot.time);
       this.hud.setMessage(`<strong>RESPAWNING</strong><small>${wait.toFixed(1)}s</small>`);
@@ -430,6 +461,8 @@ export class Game {
     window.removeEventListener('resize', this._onResize);
     window.removeEventListener('pointerdown', this._onPointer, true);
     document.removeEventListener('visibilitychange', this._onHidden);
+    window.removeEventListener('pointerup', this._onTap, true);
+    this._stopHidden();
     this.touch.dispose();
     this.input.dispose();
     this.renderer.dispose();

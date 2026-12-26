@@ -464,7 +464,9 @@ button:disabled { opacity: 0.7; cursor: progress; }
   color: rgba(235, 242, 250, 0.7);
   flex-wrap: wrap;
 }
-.mp-invite code {
+.mp-invite a {
+  color: inherit;
+  text-decoration: none;
   font-family: var(--mono);
   font-size: 12px;
   padding: 3px 7px;
@@ -798,3 +800,16 @@ button:disabled { opacity: 0.7; cursor: progress; }
 }
 
 @media (pointer: coarse) { #m-invite-copy, #m-invite-share { flex: none; padding: 11px 20px; font-size: 13px; } }
+
+#join { position: fixed; inset: 0; z-index: 15; display: grid; place-items: center; background: var(--bg); }
+#join[hidden], .join-spin[hidden] { display: none; }
+.join-card { width: min(520px, 90vw); text-align: center; }
+.join-card h2 { margin: 0 0 8px; font-size: 22px; letter-spacing: 4px; }
+.join-card button { padding: 12px 34px; }
+.join-room { font-family: var(--mono); font-size: 18px; color: #9fe9ff; }
+.join-status { min-height: 3em; line-height: 1.5; }
+.join-spin { width: 28px; height: 28px; margin: 18px auto 0; border: 3px solid rgba(159, 233, 255, 0.25); border-top-color: #9fe9ff; border-radius: 50%; animation: join-spin 0.9s linear infinite; }
+@keyframes join-spin { to { transform: rotate(360deg); } }
+.paused .mp-row { display: none; }
+.t-invite { position: absolute; top: 19vmin; left: 50%; transform: translateX(-50%); padding: 9px 20px; font-size: 13px; letter-spacing: 1px; background: rgba(10, 14, 20, 0.8); color: #9fe9ff; border: 1px solid rgba(83, 224, 255, 0.5); }
+.t-invite[hidden] { display: none; }

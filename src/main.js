@@ -2,6 +2,7 @@ import { loadContent, browserReader, acceptMap } from './data/Content.js';
 import { libraryUrl, fetchArenas } from './data/MapLibrary.js';
 import { Game } from './client/Game.js';
 import { Menu } from './client/hud/Menu.js';
+import { JoinScreen } from './client/hud/JoinScreen.js';
 import { ControlsMenu } from './client/hud/ControlsMenu.js';
 import { saveControls } from './client/controls.js';
 import { Splash } from './client/hud/Splash.js';
@@ -15,6 +16,7 @@ const hudRoot = document.getElementById('hud');
 const touchRoot = document.getElementById('touch');
 const controlsRoot = document.getElementById('controls');
 const menuRoot = document.getElementById('menu');
+const joinRoot = document.getElementById('join');
 const splashRoot = document.getElementById('splash');
 const loadingRoot = document.getElementById('loading');
 
@@ -136,6 +138,7 @@ async function boot() {
   // followed a friend's invite link wants to be in the lobby, not watching
   // a logo bounce.
   let invited = null;
+  let reopened = false; // back from reloading, about to host
   try {
     content = await progress.run('Loading content', (detail) =>
       loadContent(
@@ -197,13 +200,12 @@ async function boot() {
     // that worked needs no announcement: its arenas are just in the list.
     else if (library?.error) menu.setNote?.(`The map library did not answer (${library.error}) — the arenas that ship with the game are all here.`);
 
-    // Arrived through a host's invite link: Join and the room are set, the
-    // player just presses the button.
+    // Arrived through a host's invite link: straight in, see joinByLink.
     invited = normaliseRoom(new URLSearchParams(location.search).get('join'));
-    if (invited) menu.presetJoin(invited);
+    if (invited) menu.presetJoin(invited); // for if they cancel
     // Or reloaded on the way to hosting, because this page was out of date.
     const hosting = normaliseRoom(new URLSearchParams(location.search).get('host'));
-    if (hosting) { menu.presetHost(hosting); invited = hosting; }
+    if (hosting) { menu.presetHost(hosting); invited = null; reopened = true; }
   } catch (error) {
     progress.fail(error);
     throw error;
@@ -281,6 +283,12 @@ async function boot() {
           });
           await remote.join();
           host = remote;
+          remote.onClosed = () => {
+            if (game.host !== remote) return;
+            game.stop();
+            leaveRoom();
+            joinByLink(room, 'The host left the match. Looking for them again…');
+          };
           menu.setNetStatus(`Joined "${room}".`, 'good');
         }
       } catch (error) {
@@ -290,6 +298,10 @@ async function boot() {
       }
     }
 
+    await enterMatch(settings, host);
+  };
+
+  const enterMatch = async (settings, host) => {
     menu.hide();
     // Match start gets the same treatment: it is where the nav graph is built.
     const matchProgress = new BootProgress(loadingRoot);
@@ -303,12 +315,84 @@ async function boot() {
     console.info(`[frag-zone] match start\n${matchProgress.summary()}`);
     matchProgress.finish();
   };
+
+  /**
+   * From an invite link into the match, with nothing to press. The host is very
+   * often not there yet, because they are still in the app they sent it from, so
+   * this keeps looking until they are or you say stop.
+   */
+  const joinScreen = new JoinScreen(joinRoot);
+  const joinByLink = async (room, firstLine = 'Finding the match…') => {
+    if (connecting) return;
+    connecting = true;
+    const cancel = new AbortController();
+    joinScreen.onCancel = () => {
+      cancel.abort();
+      joinScreen.hide();
+      menu.show('lobby');
+    };
+    menu.hide();
+    joinScreen.show(room);
+    joinScreen.setStatus(firstLine);
+    let remote = null;
+    try {
+      const { joinHostedRoom } = await loadRooms();
+      for (let tries = 1; !remote && !cancel.signal.aborted; tries++) {
+        try {
+          session = await joinHostedRoom(room, { timeoutMs: 20000, signal: cancel.signal });
+          joinScreen.setStatus('Found them. Getting you in…');
+          const settings = menu.settings();
+          const next = new RemoteHost({
+            content,
+            transport: session.transport,
+            playerName: menu.state.name.trim() ? settings.playerName : 'Guest',
+            face: settings.face,
+            skinId: settings.skinId,
+          });
+          await next.join(8000);
+          remote = next;
+        } catch (error) {
+          await session?.close();
+          session = null;
+          if (cancel.signal.aborted) return;
+          if (/full|protocol|does not have/.test(error.message)) {
+            joinScreen.setStatus(`Could not join: ${error.message}.`, true);
+            return;
+          }
+          joinScreen.setStatus(tries < 3
+            ? 'Your friend is not in the game yet. You will go in as soon as they are.'
+            : 'Still looking. Ask them to press Host and keep the game open on their screen. If they already are, try both being on the same Wi-Fi.');
+        }
+      }
+      if (cancel.signal.aborted) { leaveRoom(); return; }
+    } catch {
+      // The networking file is gone: this page is older than the last deploy.
+      if (new URLSearchParams(location.search).has('v')) {
+        joinScreen.setStatus('Could not download the multiplayer part of the game. Check your connection and reload.', true);
+      } else reloadUpdated('join', room);
+      return;
+    } finally {
+      connecting = false;
+    }
+    // If the host goes away, so does the match: look for them again.
+    remote.onClosed = () => {
+      if (game.host !== remote) return;
+      game.stop();
+      leaveRoom();
+      joinByLink(room, 'The host left the match. Looking for them again…');
+    };
+    joinScreen.hide();
+    await enterMatch(menu.settings(), remote);
+    if (remote.closed) remote.onClosed(); // while it was loading
+  };
+
+  game.touch.onInvite = () => menu.shareInvite();
   const controlsMenu = new ControlsMenu(controlsRoot, game.input.controls);
   controlsMenu.onChange = (controls) => { game.setControls(controls); saveControls(controls); };
   controlsMenu.onEditLayout = () => game.touch.edit();
   menu.onControls = () => controlsMenu.show();
   menu.onResume = () => { menu.hide(); game.resume(); };
-  menu.onQuit = () => { game.stop(); leaveRoom(); menu.setNetStatus(''); menu.show('lobby'); };
+  menu.onQuit = () => { const left = game.host; game.stop(); left?.close?.(); leaveRoom(); menu.setNetStatus(''); menu.show('lobby'); };
   game.onPauseChange = (paused) => { if (paused) menu.show('paused'); };
 
   window.addEventListener('keydown', (event) => {
@@ -326,8 +410,8 @@ async function boot() {
   progress.finish();
 
   if (invited) {
-    // Someone followed a link to join a friend's room; get them to the
-    // button, not a logo.
+    joinByLink(invited);
+  } else if (reopened) {
     menu.show('lobby');
   } else {
     const splash = new Splash(splashRoot);

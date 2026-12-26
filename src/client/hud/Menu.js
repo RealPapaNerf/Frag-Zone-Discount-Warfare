@@ -219,8 +219,8 @@ export class Menu {
               data-lpignore="true" data-1p-ignore data-bwignore data-form-type="other" hidden>
           </div>
           <div id="m-invite" class="mp-invite" hidden>
-            <span>Send them this link and they land in your room:</span>
-            <code id="m-invite-url"></code>
+            <span>This link puts friends straight into your match:</span>
+            <a id="m-invite-url"></a>
             <button id="m-invite-share" hidden>SHARE</button>
             <button id="m-invite-copy">COPY</button>
           </div>
@@ -325,6 +325,10 @@ export class Menu {
           other.classList.toggle('on', other === b);
         }
         $('#m-room').hidden = this.state.net === 'solo';
+        if (this.state.net === 'host' && !normaliseRoom(this.state.room)) {
+          this.state.room = randomRoom();
+          $('#m-room').value = this.state.room;
+        }
         this.#syncStartLabel();
         this.#syncInvite();
       };
@@ -335,24 +339,15 @@ export class Menu {
 
     $('#m-invite-copy').onclick = async () => {
       const button = $('#m-invite-copy');
-      const copied = await copyText($('#m-invite-url').textContent);
-      if (!copied) {
-        // Leave it selected, so the phone's or browser's own Copy is one tap away.
-        const range = document.createRange();
-        range.selectNodeContents($('#m-invite-url'));
-        const selection = window.getSelection();
-        selection.removeAllRanges();
-        selection.addRange(range);
-      }
-      button.textContent = copied ? 'COPIED ✓' : 'HOLD THE LINK TO COPY';
+      const copied = await copyText(this.inviteUrl());
+      // It is a real link, so holding it brings up the browser's own Copy.
+      button.textContent = copied ? 'COPIED ✓' : 'HOLD THE LINK, THEN COPY';
       setTimeout(() => { button.textContent = 'COPY'; }, 2500);
     };
+    $('#m-invite-url').onclick = (e) => { e.preventDefault(); $('#m-invite-copy').click(); };
     // Straight into a text message, on anything with a share sheet.
     $('#m-invite-share').hidden = !navigator.share;
-    $('#m-invite-share').onclick = () => {
-      navigator.share({ title: 'Frag Zone', text: 'Join my Frag Zone match:', url: $('#m-invite-url').textContent })
-        .catch(() => { /* closed the sheet without sending */ });
-    };
+    $('#m-invite-share').onclick = () => this.shareInvite();
 
     $('#m-start').onclick = () => this.onStart(this.settings());
     $('#m-resume').onclick = () => this.onResume();
@@ -393,9 +388,22 @@ export class Menu {
     const show = this.state.net === 'host' && !!room;
     row.hidden = !show;
     if (show) {
-      this.root.querySelector('#m-invite-url').textContent =
-        `${location.origin}${location.pathname}?join=${room}`;
+      const link = this.root.querySelector('#m-invite-url');
+      link.textContent = link.href = this.inviteUrl();
     }
+  }
+
+  inviteUrl() {
+    return `${location.origin}${location.pathname}?join=${normaliseRoom(this.state.room)}`;
+  }
+
+  /** The phone's share sheet, or the clipboard where there is none. */
+  async shareInvite() {
+    const url = this.inviteUrl();
+    if (!navigator.share) return copyText(url);
+    // In the text itself, not as a separate `url`: some apps keep only one.
+    try { await navigator.share({ text: `Join my Frag Zone match: ${url}` }); } catch { /* closed it */ }
+    return true;
   }
 
   /**
@@ -477,21 +485,44 @@ function escapeAttr(value) {
 }
 
 /**
- * Copy the old way first: it needs no permission and works inside in-app
- * browsers, where the modern clipboard is often refused.
- * @returns {Promise<boolean>} whether it is really on the clipboard
+ * Put text on the clipboard, by both routes. Either can be refused, and a phone
+ * can say yes to the old one without having done it, so neither is trusted alone.
+ * @returns {Promise<boolean>}
  */
-async function copyText(text) {
+export async function copyText(text) {
+  // Asked for first, while the tap still counts, and waited for last.
+  const modern = Promise.resolve()
+    .then(() => navigator.clipboard.writeText(text)).then(() => true, () => false);
+  let handed = false;
+  const onCopy = (event) => {
+    event.clipboardData?.setData('text/plain', text);
+    event.preventDefault();
+    handed = !!event.clipboardData;
+  };
   const box = document.createElement('textarea');
   box.value = text;
   box.readOnly = true; // or a phone opens its keyboard
-  box.style.cssText = 'position:fixed;left:0;top:0;opacity:0;font-size:16px';
+  box.style.cssText = 'position:fixed;left:0;top:0;opacity:0.01;font-size:16px';
   document.body.append(box);
-  box.select();
-  box.setSelectionRange(0, text.length);
-  let copied = false;
-  try { copied = document.execCommand('copy'); } catch { /* try the other way */ }
+  document.addEventListener('copy', onCopy, true);
+  try {
+    box.focus({ preventScroll: true });
+    box.select();
+    box.setSelectionRange(0, text.length);
+    handed = document.execCommand('copy') && handed;
+  } catch { handed = false; }
+  document.removeEventListener('copy', onCopy, true);
   box.remove();
-  if (copied) return true;
-  try { await navigator.clipboard.writeText(text); return true; } catch { return false; }
+  return await modern || handed;
+}
+
+const ROOM_WORDS = [
+  ['muddy', 'rusty', 'sneaky', 'grumpy', 'lucky', 'wobbly', 'dusty', 'mighty'],
+  ['trampoline', 'suburban', 'raccoon', 'shovel', 'treefort', 'mailbox', 'lawnmower', 'pinecone'],
+];
+
+/** A room nobody else is in: strangers playing this game share the same names. */
+function randomRoom() {
+  const pick = (list) => list[Math.floor(Math.random() * list.length)];
+  return `${pick(ROOM_WORDS[0])}-${pick(ROOM_WORDS[1])}-${100 + Math.floor(Math.random() * 900)}`;
 }

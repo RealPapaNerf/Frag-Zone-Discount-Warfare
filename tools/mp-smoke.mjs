@@ -81,6 +81,7 @@ async function openLobby(browser, name, problems, { identity = null, query = '' 
   });
   page.on('pageerror', (err) => problems.push(`${name} pageerror: ${err.message}`));
   await page.goto(`http://localhost:${PORT}/?library=off${query}`, { waitUntil: 'commit' });
+  if (query) { await page.waitForSelector('#join .join-card', { timeout: 60000 }); return page; }
   // The title screen plays once before the lobby; dismiss it immediately.
   await page.waitForSelector('#splash', { state: 'visible', timeout: 3000 }).catch(() => {});
   await page.click('#splash').catch(() => {});
@@ -122,22 +123,27 @@ async function main() {
     ]);
     console.log('both lobbies interactive');
 
-    const preset = await guest.evaluate(() => ({
-      room: document.querySelector('#m-room').value,
-      label: document.querySelector('#m-start').textContent,
+    // The guest is early, as they usually are, and there is no lobby to be seen.
+    const waiting = await guest.evaluate(() => ({
+      room: document.querySelector('.join-room').textContent, lobby: !document.querySelector('#menu').hidden,
     }));
-    if (preset.room !== ROOM) problems.push(`invite link did not fill the room (got "${preset.room}")`);
-    if (!preset.label.includes('JOIN')) problems.push(`invite link did not preselect Join (button says "${preset.label}")`);
+    if (waiting.room !== ROOM) problems.push(`invite link is headed for "${waiting.room}"`);
+    if (waiting.lobby) problems.push('invite link shows the lobby');
+    await guest.screenshot({ path: `${OUT_DIR}/mp-joining.png` });
 
     // No bots: this test is about the wire, and an empty arena makes
     // "2 actors" an unambiguous assertion.
-    for (const page of [host, guest]) {
+    for (const page of [host]) {
       await page.evaluate(() => {
         const slider = document.querySelector('#m-botcount');
         slider.value = '0';
         slider.dispatchEvent(new Event('input'));
       });
     }
+
+    // MP_LATE=30 keeps the guest waiting through a retry or two first.
+    await host.waitForTimeout(Number(process.env.MP_LATE ?? 0) * 1000);
+    console.log(`guest was told: ${await guest.textContent('.join-status')}`);
 
     // Host presses Host and starts; their match begins immediately.
     const tHost = Date.now();
@@ -147,19 +153,17 @@ async function main() {
     await host.waitForFunction(() => window.game?.running === true, { timeout: 45000 });
     console.log(`host in the match ${Date.now() - tHost}ms after pressing Host`);
 
-    // The invite link already set Join and the room; the guest just presses
-    // the button. This is the leg that exercises Nostr discovery and the
-    // WebRTC handshake end to end.
+    // The guest presses nothing. This is the leg that exercises Nostr
+    // discovery and the WebRTC handshake end to end.
     const tJoin = Date.now();
-    await guest.click('#m-start');
 
     try {
       await guest.waitForFunction(() => window.game?.running === true, { timeout: 45000 });
     } catch {
-      problems.push(`guest never entered the match; lobby says: "${await netStatus(guest)}"`);
+      problems.push(`guest never entered the match; it says: "${await guest.textContent('.join-status').catch(() => '?')}"`);
       throw new Error('join failed');
     }
-    console.log(`guest joined ${Date.now() - tJoin}ms after pressing Join`);
+    console.log(`guest joined ${Date.now() - tJoin}ms after the host was ready`);
 
     // Let a few snapshot intervals pass, then look at both ends.
     await guest.waitForFunction(
@@ -218,8 +222,27 @@ async function main() {
     console.log(`host moved ${movedBy.toFixed(2)}m on the guest's screen`);
     if (movedBy < 0.2) problems.push('host movement never reached the guest — snapshots not flowing');
 
-    await host.screenshot({ path: `${OUT_DIR}/mp-host.png` });
+    // The host glances at another app. The match has to carry on without them.
+    const pausedAt = await guest.evaluate(() => window.game.snapshot.tick);
+    await host.evaluate(() => {
+      window.game.input.onPause();
+      Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+      // Hidden pages are not drawn, so stop the drawing too.
+      window.__raf = window.requestAnimationFrame; window.requestAnimationFrame = () => 0;
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await host.waitForTimeout(2000);
+    const ranFor = await guest.evaluate(() => window.game.snapshot.tick) - pausedAt;
+    console.log(`the match ran ${ranFor} ticks while the host was in another app`);
+    if (ranFor < 40) problems.push(`the match froze while the host was away (${ranFor} ticks)`);
+
+    await host.screenshot({ path: `${OUT_DIR}/mp-host.png` }).catch(() => {});
     await guest.screenshot({ path: `${OUT_DIR}/mp-guest.png` });
+    // The host leaves for good; the guest is told, and goes back to looking.
+    await host.evaluate(() => document.querySelector('#m-quit').click());
+    await guest.waitForSelector('#join .join-card', { timeout: 15000 })
+      .then(() => console.log('host left, and the guest is looking for them again'))
+      .catch(() => problems.push('the host left and the guest was not told'));
   } catch (error) {
     if (!problems.length) problems.push(error.message);
   } finally {

@@ -36,6 +36,7 @@ export class TouchControls {
     this.input = input;
     this.onPause = () => {};
     this.onRematch = () => {};
+    this.onInvite = () => {};
     this.touches = new Map(); // pointerId -> {id, x, y}
     this.editing = null;
     this.cards = '';
@@ -50,6 +51,7 @@ export class TouchControls {
         ${Object.keys(BUTTONS).map((id) => `<div class="t-btn t-${id}" data-t="${id}" role="button" aria-label="${BUTTONS[id].name}">${
           id === 'stick' ? '<i class="t-lock"></i><i class="t-knob"></i>' : ICONS[id] ?? ''}</div>`).join('')}
         <button class="t-rematch" hidden>REMATCH</button>
+        <button class="t-invite" hidden>INVITE A FRIEND</button>
       </div>
       <div class="t-rotate">Turn your phone sideways</div>`;
     this.area = this.root.querySelector('#t-area');
@@ -57,6 +59,8 @@ export class TouchControls {
     this.knob = this.root.querySelector('.t-knob');
     this.rematch = this.root.querySelector('.t-rematch');
     this.rematch.onclick = () => this.onRematch();
+    this.invite = this.root.querySelector('.t-invite');
+    this.invite.onclick = () => this.onInvite();
 
     this.area.addEventListener('pointerdown', (e) => this.#down(e));
     this.area.addEventListener('pointermove', (e) => this.#move(e));
@@ -65,7 +69,7 @@ export class TouchControls {
     }
     // Stops the long-press magnifier and the mouse events a tap turns into.
     this.area.addEventListener('touchstart', (e) => {
-      if (e.target !== this.rematch) e.preventDefault();
+      if (e.target !== this.rematch && e.target !== this.invite) e.preventDefault();
     }, { passive: false });
     this.area.addEventListener('contextmenu', (e) => e.preventDefault());
   }
@@ -96,7 +100,7 @@ export class TouchControls {
   // --- playing ---------------------------------------------------------------
 
   #down(e) {
-    if (e.target === this.rematch) return;
+    if (e.target === this.rematch || e.target === this.invite) return;
     e.preventDefault();
     const el = e.target.closest('[data-t]');
     if (this.editing) { this.#pick(e, el); return; }
@@ -195,10 +199,11 @@ export class TouchControls {
   }
 
   /** Once a frame while playing: weapon cards, and which buttons apply. */
-  update({ me, weapons, canRematch, useReady }) {
+  update({ me, weapons, canRematch, useReady, inviting }) {
     if (me && !me.alive && this.wasAlive) this.releaseAll();
     this.wasAlive = !!me?.alive;
     this.rematch.hidden = !canRematch;
+    this.invite.hidden = !inviting || canRematch;
     const loadout = me?.loadout ?? [];
     this.el.melee.classList.toggle('t-none', this.input.quickSlot('melee') < 0);
     this.el.lethal.classList.toggle('t-none', this.input.quickSlot('lethal') < 0);

@@ -28,6 +28,7 @@ try {
     const phone = await browser.newContext({ ...devices['Pixel 7 landscape'], viewport: { width: 844, height: 390 } });
     const page = await phone.newPage();
     let missing = stale;
+    await page.addInitScript(() => { navigator.share = async (data) => { window.__shared = data; }; });
     page.on('pageerror', (e) => problems.push(`${stale ? 'stale' : 'normal'}: page error: ${e.message}`));
     await page.route(/assets\/rooms-.*\.js/, (route) => (missing ? route.fulfill({ status: 404, body: '' }) : route.continue()));
     await page.goto(`http://localhost:${PORT}/?library=off`);
@@ -35,6 +36,7 @@ try {
     await page.tap('#splash').catch(() => {});
     await page.waitForSelector('#m-start');
     await page.tap('#m-mode-seg [data-net=host]');
+    await page.fill('#m-room', '');
     await page.tap('#m-start');
     await page.waitForTimeout(400);
     check(await page.evaluate(() => {
@@ -56,6 +58,9 @@ try {
     }
     const started = await page.waitForFunction(() => window.game?.running, null, { timeout: 15000 }).then(() => true, () => false);
     check(started, `hosting starts the fight${stale ? ' after an update' : ''}`);
+    await page.tap('.t-invite');
+    check((await page.evaluate(() => window.__shared?.text ?? '')).endsWith(`?join=${room}`), 'the link can be sent from inside the match');
+    await page.screenshot({ path: `${OUT}/10-hosting.png` });
     await phone.close();
   }
   await browser.close();

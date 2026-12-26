@@ -36,6 +36,7 @@ try {
   // --- the invite link, with the modern clipboard refused and then the old one
   await phone.grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.tap('#m-mode-seg [data-net=host]');
+  check(/\?join=[a-z]+-[a-z]+-\d+$/.test(await page.textContent('#m-invite-url')), 'hosting gives you a room without typing one');
   await page.fill('#m-room', 'Garden Night');
   const link = await page.textContent('#m-invite-url');
   for (const refused of ['clipboard', 'execCommand']) {
@@ -51,7 +52,7 @@ try {
     check(got === link && link.endsWith('?join=garden-night'), `invite link copies with ${refused} refused`);
   }
   await page.tap('#m-invite-share');
-  check(await page.evaluate(() => window.__shared?.url) === link, 'share hands over the link');
+  check((await page.evaluate(() => window.__shared?.text ?? '')).endsWith(link), 'share hands over the link');
   await page.screenshot({ path: `${OUT}/5-invite.png` });
   await page.tap('#m-mode-seg [data-net=solo]');
 
