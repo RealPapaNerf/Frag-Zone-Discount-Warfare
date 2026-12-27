@@ -326,3 +326,93 @@ test('a leaver\'s face does not haunt the next player in their slot', async () =
   assert.equal(c.client.localActorId, slot, 'the slot was indeed reused');
   assert.equal(b.client.faces[slot], undefined, 'Clive does not wear Shovel\'s face');
 });
+
+// --- the room before the match -------------------------------------------
+
+import { HostLobby } from '../src/client/HostLobby.js';
+
+/** A guest at the door of a lobby: said hello, and waiting on the answer. */
+function knock(lobby, name) {
+  const [hostSide, clientSide] = LoopbackTransport.pair();
+  lobby.accept(hostSide);
+  const client = new RemoteHost({ content, transport: clientSide, playerName: name });
+  const rosters = [];
+  client.onRoom = (players) => rosters.push(players.map((p) => p.name));
+  const joined = client.join(50);
+  joined.catch(() => {});
+  return { client, clientSide, rosters, joined };
+}
+
+test('guests gather in the room and nobody is in a match until the host starts', async () => {
+  const lobby = new HostLobby({ hostName: 'Papa' });
+  const seen = [];
+  lobby.onRosterChange = (roster) => seen.push(roster.map((r) => r.name));
+
+  const a = knock(lobby, 'Nugget');
+  const b = knock(lobby, 'Biscuit');
+
+  assert.deepEqual(seen.at(-1), ['Papa', 'Nugget', 'Biscuit'], 'the host sees everyone arrive');
+  assert.deepEqual(a.rosters.at(-1), ['Papa', 'Nugget', 'Biscuit'], 'the first guest hears about the second');
+  assert.deepEqual(b.rosters.at(-1), ['Papa', 'Nugget', 'Biscuit']);
+  assert.equal(a.client.players[0].host, true, 'and which of them is hosting');
+  assert.equal(a.client.connected, false, 'but there is no match yet');
+
+  // Waiting in the room is not the host failing to answer.
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(a.client.closed, false);
+
+  const host = makeHost({ playerName: 'Papa' });
+  lobby.start(host);
+  await Promise.all([a.joined, b.joined]);
+
+  assert.equal(host.playerCount, 3);
+  assert.equal(host.world.actorById(a.client.localActorId).name, 'Nugget');
+  assert.equal(host.world.actorById(b.client.localActorId).name, 'Biscuit');
+  assert.notEqual(a.client.localActorId, b.client.localActorId);
+});
+
+test('someone who arrives after the start goes straight into the match', async () => {
+  const lobby = new HostLobby({ hostName: 'Papa' });
+  const host = makeHost();
+  lobby.start(host);
+  const late = knock(lobby, 'Clive');
+  await late.joined;
+  assert.equal(late.rosters.length, 0, 'no waiting room for them');
+  assert.equal(host.world.actorById(late.client.localActorId).name, 'Clive');
+  assert.equal(lobby.roster().some((r) => r.name === 'Clive'), true);
+});
+
+test('a guest who leaves the room is gone from everyone\'s list', () => {
+  const lobby = new HostLobby({ hostName: 'Papa' });
+  const a = knock(lobby, 'Nugget');
+  const b = knock(lobby, 'Biscuit');
+  b.client.close();
+  assert.deepEqual(lobby.roster().map((r) => r.name), ['Papa', 'Nugget']);
+  assert.deepEqual(a.rosters.at(-1), ['Papa', 'Nugget']);
+
+  const host = makeHost();
+  lobby.start(host);
+  assert.equal(host.playerCount, 2, 'and is not carried into the match');
+});
+
+test('a full room and a guest on another version are both turned away at the door', async () => {
+  const lobby = new HostLobby({ hostName: 'Papa', maxPlayers: 2 });
+  knock(lobby, 'Nugget');
+  const extra = knock(lobby, 'Biscuit');
+  await assert.rejects(extra.joined, /full/);
+
+  const [hostSide, clientSide] = LoopbackTransport.pair();
+  new HostLobby().accept(hostSide);
+  let reply = null;
+  clientSide.onMessage = (m) => { reply = m; };
+  clientSide.send({ ...P.hello('Old'), v: P.PROTOCOL_VERSION - 1 });
+  assert.equal(reply?.t, P.T.full);
+  assert.match(reply.reason, /protocol/);
+});
+
+test('closing the room tells everyone waiting', async () => {
+  const lobby = new HostLobby({ hostName: 'Papa' });
+  const a = knock(lobby, 'Nugget');
+  lobby.close();
+  await assert.rejects(a.joined, /ended the game/);
+});

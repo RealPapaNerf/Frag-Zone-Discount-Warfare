@@ -1,11 +1,14 @@
 /**
- * Multiplayer smoke test: build, serve, open TWO real Chromium pages, host a
- * room in one and join it from the other — over the real Nostr relays, the
- * same path two brothers on home wifi use. Unit tests prove the protocol on a
- * loopback transport; this proves discovery and WebRTC actually pair up today.
+ * Multiplayer smoke test: build, serve, open TWO real Chromium pages, open a
+ * room in one, follow its invite link in the other, and start the match once
+ * both are in. Unit tests prove the protocol on a loopback transport; this
+ * proves discovery and WebRTC actually pair up.
  *
- *   npm run smoke:mp           # headless
- *   npm run smoke:mp -- --ui   # watch both windows
+ *   npm run smoke:mp                    # headless, introduced by a relay of our own
+ *   npm run smoke:mp -- --ui            # watch both windows
+ *   MP_RELAYS=public npm run smoke:mp   # over the real Nostr relays, as players are
+ *
+ * The first proves the game; the last also proves the public relays are up today.
  *
  * What it cannot prove: NAT traversal between two different networks. Both
  * pages are on this machine, so they pair on host candidates. If this passes
@@ -16,6 +19,7 @@
 import { spawn } from 'node:child_process';
 import { mkdirSync, existsSync } from 'node:fs';
 import { chromium } from 'playwright';
+import { startRelay } from './nostr-relay.mjs';
 
 const SYSTEM_CHROMIUM = [
   process.env.CHROMIUM_PATH,
@@ -26,6 +30,8 @@ const SYSTEM_CHROMIUM = [
 
 const SHOW_UI = process.argv.includes('--ui');
 const PORT = 4179;
+const RELAY_PORT = 4190;
+const PUBLIC_RELAYS = process.env.MP_RELAYS === 'public';
 const OUT_DIR = 'tmp/smoke';
 const ROOM = `bench-${Math.random().toString(36).slice(2, 8)}`;
 
@@ -67,6 +73,11 @@ async function openLobby(browser, name, problems, { identity = null, query = '' 
       localStorage.setItem('fragzone.identity', JSON.stringify(id));
     }, identity);
   }
+  if (!PUBLIC_RELAYS) {
+    await context.addInitScript((url) => {
+      localStorage.setItem('fragzone.relays', JSON.stringify([url]));
+    }, `ws://localhost:${RELAY_PORT}`);
+  }
   const page = await context.newPage();
   page.on('console', (msg) => {
     const text = msg.text();
@@ -95,6 +106,7 @@ async function main() {
   mkdirSync(OUT_DIR, { recursive: true });
   await build();
   const server = await startServer();
+  const relay = PUBLIC_RELAYS ? null : startRelay(RELAY_PORT);
   const problems = [];
 
   const browser = await chromium.launch({
@@ -141,29 +153,54 @@ async function main() {
       });
     }
 
-    // MP_LATE=30 keeps the guest waiting through a retry or two first.
+    // MP_LATE=30 keeps the guest waiting a good while first.
     await host.waitForTimeout(Number(process.env.MP_LATE ?? 0) * 1000);
     console.log(`guest was told: ${await guest.textContent('.join-status')}`);
 
-    // Host presses Host and starts; their match begins immediately.
+    // Host opens the room. Nobody is in a match yet.
     const tHost = Date.now();
     await host.click('#m-mode-seg button[data-net="host"]');
     await host.fill('#m-room', ROOM);
     await host.click('#m-start');
-    await host.waitForFunction(() => window.game?.running === true, { timeout: 45000 });
-    console.log(`host in the match ${Date.now() - tHost}ms after pressing Host`);
+    await host.waitForSelector('#join .room-start', { timeout: 45000 });
+    const link = await host.textContent('.room-link');
+    if (!link.endsWith(`?join=${ROOM}`)) problems.push(`the room shows the link "${link}"`);
 
-    // The guest presses nothing. This is the leg that exercises Nostr
-    // discovery and the WebRTC handshake end to end.
+    // The guest presses nothing. This is the leg that exercises discovery and
+    // the WebRTC handshake end to end.
+    try {
+      await guest.waitForFunction(() => document.querySelectorAll('.room-players li').length === 2, { timeout: 45000 });
+      await host.waitForFunction(() => document.querySelectorAll('.room-players li').length === 2, { timeout: 15000 });
+    } catch {
+      problems.push(`guest never reached the room; it says: "${await guest.textContent('.join-status').catch(() => '?')}"`
+        + ` and the host: "${await host.textContent('.join-status').catch(() => '?')}"`);
+      throw new Error('join failed');
+    }
+    console.log(`both in the room ${Date.now() - tHost}ms after the host opened it`);
+    const inRoom = async (page) => page.evaluate(() => ({
+      players: [...document.querySelectorAll('.room-players li')].map((li) => li.textContent).join(', '),
+      status: document.querySelector('.join-status').textContent,
+      running: window.game.running,
+    }));
+    const [hostRoom, guestRoom] = [await inRoom(host), await inRoom(guest)];
+    console.log(`host's room: [${hostRoom.players}] "${hostRoom.status}"`);
+    console.log(`guest's room: [${guestRoom.players}] "${guestRoom.status}"`);
+    if (hostRoom.running || guestRoom.running) problems.push('a match was running before the host started it');
+    if (!/Waiting for Smokey/.test(guestRoom.status)) problems.push(`the guest in the room is told "${guestRoom.status}"`);
+    await host.screenshot({ path: `${OUT_DIR}/mp-room-host.png` });
+    await guest.screenshot({ path: `${OUT_DIR}/mp-room-guest.png` });
+
+    // The host starts it, and everybody goes in.
     const tJoin = Date.now();
-
+    await host.click('.room-start');
+    await host.waitForFunction(() => window.game?.running === true, { timeout: 45000 });
     try {
       await guest.waitForFunction(() => window.game?.running === true, { timeout: 45000 });
     } catch {
       problems.push(`guest never entered the match; it says: "${await guest.textContent('.join-status').catch(() => '?')}"`);
-      throw new Error('join failed');
+      throw new Error('start failed');
     }
-    console.log(`guest joined ${Date.now() - tJoin}ms after the host was ready`);
+    console.log(`guest in the match ${Date.now() - tJoin}ms after the host pressed start`);
 
     // Let a few snapshot intervals pass, then look at both ends.
     await guest.waitForFunction(
@@ -247,6 +284,7 @@ async function main() {
     if (!problems.length) problems.push(error.message);
   } finally {
     await browser.close();
+    relay?.close();
     try { process.kill(-server.pid, 'SIGTERM'); } catch { /* already gone */ }
   }
 
@@ -255,7 +293,7 @@ async function main() {
     for (const p of problems) console.error(`  - ${p}`);
     process.exit(1);
   }
-  console.log('\nmultiplayer smoke passed: hosted, discovered, joined, snapshots flowing');
+  console.log('\nmultiplayer smoke passed: room opened, guest let in, match started, snapshots flowing');
   process.exit(0);
 }
 

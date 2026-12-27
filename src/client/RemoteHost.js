@@ -58,6 +58,10 @@ export class RemoteHost extends Host {
 
     this.onReady = () => {};
     this.onClosed = () => {};
+    // In the room, waiting for the host to start: called with who is there.
+    this.onRoom = () => {};
+    this.onAnswered = () => {};
+    this.players = null;
 
     transport.onMessage = (m) => this.#receive(m);
     transport.onClose = () => {
@@ -72,6 +76,9 @@ export class RemoteHost extends Host {
 
   /**
    * Resolves once the host has said who we are, or rejects if it refuses.
+   * That can be a long while: a host who has not started yet answers with the
+   * room instead, and then there is no hurry. The timeout is only for a host
+   * who says nothing at all.
    *
    * The hello goes out *after* the handlers are in place. A transport is
    * allowed to deliver synchronously — the in-process one used by the tests
@@ -82,6 +89,7 @@ export class RemoteHost extends Host {
     return new Promise((resolve, reject) => {
       if (this.connected) { resolve(this); return; }
       const timer = setTimeout(() => reject(new Error('the host never answered')), timeoutMs);
+      this.onAnswered = () => clearTimeout(timer);
       this.onReady = () => { clearTimeout(timer); resolve(this); };
       this.onClosed = (err) => { clearTimeout(timer); reject(err ?? new Error('the host closed the connection')); };
       this.transport.send(P.hello(this.playerName, this.characterId, this.face, this.skinId));
@@ -125,6 +133,13 @@ export class RemoteHost extends Host {
       this.curr = message.snapshot;
       this.connected = true;
       this.onReady(this);
+      return;
+    }
+
+    if (message.t === P.T.room) {
+      this.players = P.sanitizeRoom(message.players);
+      this.onAnswered();
+      this.onRoom(this.players);
       return;
     }
 

@@ -43,7 +43,7 @@ export class Menu {
   #syncStartLabel() {
     const button = this.root.querySelector('#m-start');
     if (!button) return;
-    button.textContent = this.state.net === 'host' ? 'HOST THE FIGHT'
+    button.textContent = this.state.net === 'host' ? 'OPEN A ROOM'
       : this.state.net === 'join' ? 'JOIN THE FIGHT'
         : 'FIGHT';
   }
@@ -219,7 +219,7 @@ export class Menu {
               data-lpignore="true" data-1p-ignore data-bwignore data-form-type="other" hidden>
           </div>
           <div id="m-invite" class="mp-invite" hidden>
-            <span>This link puts friends straight into your match:</span>
+            <span>Friends who open this link land in your room:</span>
             <a id="m-invite-url"></a>
             <button id="m-invite-share" hidden>SHARE</button>
             <button id="m-invite-copy">COPY</button>
@@ -379,8 +379,8 @@ export class Menu {
 
   /**
    * Hosting with a room name typed earns an invite link: the other player
-   * opens it and lands in the lobby with Join and the room already set, so
-   * there is no name to mistype on the other end.
+   * opens it and lands in the room, so there is no name to mistype on the
+   * other end.
    */
   #syncInvite() {
     const row = this.root.querySelector('#m-invite');
@@ -407,20 +407,19 @@ export class Menu {
   }
 
   /**
-   * Arrived through an invite link: preselect Join and the room, and say why.
-   * The player still presses the button — they may want a different loadout
-   * first, and a game should not race off with the mouse uncaptured.
+   * Arrived through an invite link, and backed out of the room: Join and the
+   * room are already set, for when they want back in.
    */
   presetJoin(room) {
     this.#presetRoom('join', room);
-    this.setNetStatus(`You were invited to "${room}" — press JOIN THE FIGHT once they are hosting.`, 'good');
+    this.setNetStatus(`You were invited to "${room}" — press JOIN THE FIGHT to go to the room.`, 'good');
   }
 
   /** Back from reloading an out-of-date page that was about to host. */
   presetHost(room) {
     this.#presetRoom('host', room);
     this.#syncInvite();
-    this.setNetStatus('The game was updated, and you have the new one. Press HOST THE FIGHT again.', 'good');
+    this.setNetStatus('The game was updated, and you have the new one. Press OPEN A ROOM again.', 'good');
   }
 
   #presetRoom(net, room) {
