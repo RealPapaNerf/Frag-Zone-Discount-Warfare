@@ -7,6 +7,7 @@
  *   npm run smoke:mp                    # headless, introduced by a relay of our own
  *   npm run smoke:mp -- --ui            # watch both windows
  *   MP_RELAYS=public npm run smoke:mp   # over the real Nostr relays, as players are
+ *   MP_RELAYS=wss://a,wss://b npm run smoke:mp   # over relays you name
  *
  * The first proves the game; the last also proves the public relays are up today.
  *
@@ -31,7 +32,11 @@ const SYSTEM_CHROMIUM = [
 const SHOW_UI = process.argv.includes('--ui');
 const PORT = 4179;
 const RELAY_PORT = 4190;
+// 'public' is whatever the game ships with; a comma list of wss:// urls tries those.
 const PUBLIC_RELAYS = process.env.MP_RELAYS === 'public';
+const RELAY_URLS = process.env.MP_RELAYS && !PUBLIC_RELAYS
+  ? process.env.MP_RELAYS.split(',') : [`ws://localhost:${RELAY_PORT}`];
+const OWN_RELAY = !process.env.MP_RELAYS;
 const OUT_DIR = 'tmp/smoke';
 const ROOM = `bench-${Math.random().toString(36).slice(2, 8)}`;
 
@@ -74,9 +79,9 @@ async function openLobby(browser, name, problems, { identity = null, query = '' 
     }, identity);
   }
   if (!PUBLIC_RELAYS) {
-    await context.addInitScript((url) => {
-      localStorage.setItem('fragzone.relays', JSON.stringify([url]));
-    }, `ws://localhost:${RELAY_PORT}`);
+    await context.addInitScript((urls) => {
+      localStorage.setItem('fragzone.relays', JSON.stringify(urls));
+    }, RELAY_URLS);
   }
   const page = await context.newPage();
   page.on('console', (msg) => {
@@ -106,7 +111,7 @@ async function main() {
   mkdirSync(OUT_DIR, { recursive: true });
   await build();
   const server = await startServer();
-  const relay = PUBLIC_RELAYS ? null : startRelay(RELAY_PORT);
+  const relay = OWN_RELAY ? startRelay(RELAY_PORT) : null;
   const problems = [];
 
   const browser = await chromium.launch({
