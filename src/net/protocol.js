@@ -14,13 +14,16 @@
 // (Face pictures and skins were added without a bump: every change was a new
 // optional field or a new message type, and both sides ignore what they do
 // not know.)
-export const PROTOCOL_VERSION = 3;
+// 4 added the room: a hello may be answered with who is waiting, and the
+// welcome comes later, when the host starts the match.
+export const PROTOCOL_VERSION = 4;
 
 /** Snapshots per second. 60 would be four times the bandwidth for no gain. */
 export const SNAPSHOT_HZ = 20;
 
 export const T = {
   hello: 'hello',       // client -> host, first thing after the channel opens
+  room: 'room',         // host -> client, you are in, and this is who is waiting
   welcome: 'welcome',   // host -> client, you are this actor in this match
   full: 'full',         // host -> client, no room / wrong version
   cmd: 'cmd',           // client -> host, one input frame
@@ -39,6 +42,19 @@ export const welcome = (actorId, settings, snapshot, faces = undefined) => ({
   t: T.welcome, v: PROTOCOL_VERSION, actorId, settings, snapshot,
   ...(faces && Object.keys(faces).length ? { faces } : {}),
 });
+
+/** Who is in the room before the match starts: names only, host first. */
+export const room = (players) => ({ t: T.room, players });
+
+/** A roster from the network, cut down to names worth drawing. */
+export function sanitizeRoom(players) {
+  if (!Array.isArray(players)) return [];
+  return players.slice(0, 16).map((p) => ({
+    name: String(p?.name ?? 'Guest').slice(0, 18) || 'Guest',
+    host: !!p?.host,
+    you: !!p?.you,
+  }));
+}
 
 export const faces = (map) => ({ t: T.faces, faces: map });
 

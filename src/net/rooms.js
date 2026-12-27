@@ -1,4 +1,4 @@
-import { joinRoom } from 'trystero/nostr';
+import { joinRoom, getRelaySockets } from 'trystero/nostr';
 import { Transport } from './Transport.js';
 export { normaliseRoom } from './roomName.js';
 
@@ -27,17 +27,46 @@ const APP_ID = 'frag-zone-discount-warfare';
 const TURN_KEY = 'fragzone.turn';
 const CHANNEL = 'fz';
 const CLAIM = 'fzhost';
+const RELAYS_KEY = 'fragzone.relays';
 
-/** @returns {RTCConfiguration|undefined} */
+/**
+ * TURN servers to add to the STUN ones Trystero already uses. Added, not
+ * swapped in: a relay alone would send every match the long way round.
+ * @returns {Array<{urls: string|string[], username?: string, credential?: string}>|undefined}
+ */
 export function turnConfig() {
   try {
     const raw = localStorage.getItem(TURN_KEY);
     if (!raw) return undefined;
     const t = JSON.parse(raw);
     if (!t?.urls) return undefined;
-    return { iceServers: [{ urls: t.urls, username: t.username, credential: t.credential }] };
+    return [{ urls: t.urls, username: t.username, credential: t.credential }];
   } catch {
     return undefined;
+  }
+}
+
+/** Your own introduction relays in place of the public ones: a JSON list of wss:// urls. */
+function relayUrls() {
+  try {
+    const list = JSON.parse(localStorage.getItem(RELAYS_KEY) ?? 'null');
+    return Array.isArray(list) && list.length ? list.map(String) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * How many of the introduction relays we are actually talking to. None means
+ * nobody can find anybody, whatever else is right.
+ * @returns {{open: number, total: number}}
+ */
+export function relayHealth() {
+  try {
+    const sockets = Object.values(getRelaySockets());
+    return { open: sockets.filter((s) => s?.readyState === 1).length, total: sockets.length };
+  } catch {
+    return { open: 0, total: 0 };
   }
 }
 
@@ -74,44 +103,66 @@ class TrysteroTransport extends Transport {
   }
 }
 
-function connect(roomName) {
+/**
+ * @param {string} roomName
+ * @param {(peerId: string) => void} onTrouble  the two browsers found each other
+ *   and swapped details, and then could not open a connection: their networks
+ *   will not pair directly. Worth its own callback, because from the outside it
+ *   looks exactly like the other person not being there.
+ */
+function connect(roomName, onTrouble = () => {}) {
+  const turn = turnConfig();
+  const urls = relayUrls();
   const room = joinRoom(
-    { appId: APP_ID, ...(turnConfig() ? { rtcConfig: turnConfig() } : {}) },
+    {
+      appId: APP_ID,
+      ...(turn ? { turnConfig: turn } : {}),
+      ...(urls ? { relayConfig: { urls, redundancy: urls.length } } : {}),
+    },
     `fz-${roomName}`,
+    {
+      onJoinError: (details) => {
+        console.warn(`[frag-zone] ${details?.error}`);
+        if (/could not connect/.test(details?.error ?? '')) onTrouble(details.peerId);
+      },
+    },
   );
   return { room, channel: room.makeAction(CHANNEL), claim: room.makeAction(CLAIM) };
 }
 
 /**
- * Open a room and hand every arrival to the host as a Transport.
+ * Open a room and hand every arrival to `door.accept` as a Transport. The door
+ * is the lobby while people gather, and it passes them on to the match after.
  *
- * The host announces itself to each peer as it appears, which is how a
- * joiner knows which of the people in the room is running the match.
+ * The host announces itself to each peer as it appears, and again to anyone
+ * who asks, which is how a joiner knows which of the people in the room is
+ * running things.
  */
-export function hostRoom(roomName, peerHost, { onRoster = () => {} } = {}) {
-  const { room, channel, claim } = connect(roomName);
+export function hostRoom(roomName, door, { onTrouble = () => {} } = {}) {
+  const { room, channel, claim } = connect(roomName, onTrouble);
   const transports = new Map();
+  const say = (peerId) => { claim.send({ host: true }, { target: peerId }).catch(() => {}); };
 
   channel.onMessage = (data, { peerId }) => transports.get(peerId)?.deliver(data);
 
   room.onPeerJoin = (peerId) => {
+    transports.get(peerId)?.close(); // the same person, back after a drop
     const transport = new TrysteroTransport(channel, peerId);
     transports.set(peerId, transport);
-    peerHost.accept(transport);
-    claim.send({ host: true }, { target: peerId });
-    onRoster(peerHost.roster());
+    door.accept(transport);
+    say(peerId);
   };
 
   room.onPeerLeave = (peerId) => {
     transports.get(peerId)?.close();
     transports.delete(peerId);
-    onRoster(peerHost.roster());
   };
 
-  // Someone else in the same room also pressed Host. Both will serve their
-  // own matches to whoever reached them first, which is confusing but not
-  // broken — worth saying out loud rather than silently halving the game.
   claim.onMessage = (data, { peerId }) => {
+    if (data?.ask && transports.has(peerId)) say(peerId);
+    // Someone else in the same room also pressed Host. Both will serve their
+    // own matches to whoever reached them first, which is confusing but not
+    // broken — worth saying out loud rather than silently halving the game.
     if (data?.host) console.warn(`[frag-zone] another host (${peerId}) is in room "${roomName}"`);
   };
 
@@ -126,11 +177,14 @@ export function hostRoom(roomName, peerHost, { onRoster = () => {} } = {}) {
 }
 
 /**
- * Join a room and wait for whoever is hosting to introduce themselves.
+ * Join a room and wait for whoever is hosting to introduce themselves, for as
+ * long as it takes: the host is very often not there yet. Stays in the room
+ * throughout, because leaving and coming back throws away a handshake that may
+ * have been seconds from finishing. Rejects only when `signal` aborts.
  * @returns {Promise<{transport: Transport, room: object, close: Function}>}
  */
-export function joinHostedRoom(roomName, { timeoutMs = 25000, signal = null } = {}) {
-  const { room, channel, claim } = connect(roomName);
+export function joinHostedRoom(roomName, { signal = null, onTrouble = () => {} } = {}) {
+  const { room, channel, claim } = connect(roomName, onTrouble);
   let transport = null;
 
   channel.onMessage = (data, { peerId }) => {
@@ -141,18 +195,19 @@ export function joinHostedRoom(roomName, { timeoutMs = 25000, signal = null } = 
     // Leaving takes a moment, and joining again before it is done gets you the
     // room you are on your way out of.
     const giveUp = async (error) => {
-      clearTimeout(timer);
       claim.onMessage = () => {};
       try { await room.leave(); } catch { /* nothing to leave */ }
       reject(error);
     };
-    const timer = setTimeout(() => giveUp(
-      new Error(`nobody is hosting "${roomName}" — check the name, and that they pressed Host first`)), timeoutMs);
+    if (signal?.aborted) { giveUp(new Error('cancelled')); return; }
     signal?.addEventListener('abort', () => { if (!transport) giveUp(new Error('cancelled')); }, { once: true });
+
+    // The host says so unprompted, but ask as well: one lost message should
+    // not be the difference between playing and a spinner.
+    room.onPeerJoin = (peerId) => { claim.send({ ask: true }, { target: peerId }).catch(() => {}); };
 
     claim.onMessage = (data, { peerId }) => {
       if (!data?.host || transport) return;
-      clearTimeout(timer);
       transport = new TrysteroTransport(channel, peerId);
       room.onPeerLeave = (gone) => { if (gone === peerId) transport.close(); };
       resolve({

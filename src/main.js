@@ -1,14 +1,15 @@
 import { loadContent, browserReader, acceptMap } from './data/Content.js';
 import { libraryUrl, fetchArenas } from './data/MapLibrary.js';
 import { Game } from './client/Game.js';
-import { Menu } from './client/hud/Menu.js';
-import { JoinScreen } from './client/hud/JoinScreen.js';
+import { Menu, copyText } from './client/hud/Menu.js';
+import { RoomScreen } from './client/hud/RoomScreen.js';
 import { ControlsMenu } from './client/hud/ControlsMenu.js';
 import { saveControls } from './client/controls.js';
 import { Splash } from './client/hud/Splash.js';
 import { BootProgress } from './client/BootProgress.js';
 import { PeerHost } from './client/PeerHost.js';
 import { RemoteHost } from './client/RemoteHost.js';
+import { HostLobby } from './client/HostLobby.js';
 import { normaliseRoom } from './net/roomName.js';
 
 const canvas = document.getElementById('game');
@@ -200,7 +201,7 @@ async function boot() {
     // that worked needs no announcement: its arenas are just in the list.
     else if (library?.error) menu.setNote?.(`The map library did not answer (${library.error}) — the arenas that ship with the game are all here.`);
 
-    // Arrived through a host's invite link: straight in, see joinByLink.
+    // Arrived through a host's invite link: straight to the room, see joinRoomAsGuest.
     invited = normaliseRoom(new URLSearchParams(location.search).get('join'));
     if (invited) menu.presetJoin(invited); // for if they cancel
     // Or reloaded on the way to hosting, because this page was out of date.
@@ -215,90 +216,41 @@ async function boot() {
   let session = null;
   const leaveRoom = () => { session?.close(); session = null; };
 
+  const roomScreen = new RoomScreen(joinRoot);
+  roomScreen.onShare = () => menu.shareInvite();
+  roomScreen.onCopy = () => copyText(menu.inviteUrl());
+
   let connecting = false;
   menu.onStart = async (settings) => {
     if (connecting) return; // a second press would open the room twice
+    if (settings.net === 'solo') { await enterMatch(settings, null); return; }
+
+    const room = normaliseRoom(settings.room);
+    if (!room) {
+      menu.setNetStatus('Type a room name first — both of you need to type the same one.', 'bad');
+      return;
+    }
+    if (settings.net === 'join') { joinRoomAsGuest(room); return; }
+
     connecting = true;
-    menu.setBusy(settings.net !== 'solo');
+    menu.setBusy(true);
+    menu.setNetStatus('Getting ready to connect…');
     try {
-      await startMatch(settings);
+      const rooms = await loadRooms();
+      menu.setNetStatus('');
+      openRoom(settings, room, rooms);
+    } catch {
+      // Already reloaded once and still nothing: it is the connection.
+      if (new URLSearchParams(location.search).has('v')) {
+        menu.setNetStatus('Could not download the multiplayer part of the game. Check your connection and press it again.', 'bad');
+      } else {
+        menu.setNetStatus('The game was updated since you opened this page. Loading the new one…');
+        reloadUpdated('host', room);
+      }
     } finally {
       connecting = false;
       menu.setBusy(false);
     }
-  };
-
-  const startMatch = async (settings) => {
-    let host = null;
-
-    // Hosting and joining both have to make the connection before there is a
-    // match to start, and both can fail in ways the player needs told about
-    // while still sitting in the lobby — so they happen here, not behind the
-    // loading screen.
-    if (settings.net !== 'solo') {
-      const room = normaliseRoom(settings.room);
-      if (!room) {
-        menu.setNetStatus('Type a room name first — both of you need to type the same one.', 'bad');
-        return;
-      }
-
-      menu.setNetStatus('Getting ready to connect…');
-      let rooms;
-      try {
-        rooms = await loadRooms();
-      } catch {
-        // Already reloaded once and still nothing: it is the connection.
-        if (new URLSearchParams(location.search).has('v')) {
-          menu.setNetStatus('Could not download the multiplayer part of the game. Check your connection and press it again.', 'bad');
-        } else {
-          menu.setNetStatus('The game was updated since you opened this page. Loading the new one…');
-          reloadUpdated(settings.net, room);
-        }
-        return;
-      }
-      const { hostRoom, joinHostedRoom } = rooms;
-
-      try {
-        if (settings.net === 'host') {
-          menu.setNetStatus(`Opening "${room}"…`);
-          host = new PeerHost({ content, ...settings });
-          session = hostRoom(room, host, {
-            onRoster: (roster) => menu.setNetStatus(
-              roster.length > 1
-                ? `In "${room}": ${roster.map((r) => r.name).join(', ')}`
-                : `Hosting "${room}" — waiting for someone to join.`,
-              'good',
-            ),
-          });
-          menu.setNetStatus(`Hosting "${room}" — tell them to Join with that name.`, 'good');
-        } else {
-          menu.setNetStatus(`Looking for "${room}"…`);
-          session = await joinHostedRoom(room);
-          const remote = new RemoteHost({
-            content,
-            transport: session.transport,
-            playerName: settings.playerName,
-            face: settings.face,
-            skinId: settings.skinId,
-          });
-          await remote.join();
-          host = remote;
-          remote.onClosed = () => {
-            if (game.host !== remote) return;
-            game.stop();
-            leaveRoom();
-            joinByLink(room, 'The host left the match. Looking for them again…');
-          };
-          menu.setNetStatus(`Joined "${room}".`, 'good');
-        }
-      } catch (error) {
-        leaveRoom();
-        menu.setNetStatus(error.message, 'bad');
-        return;
-      }
-    }
-
-    await enterMatch(settings, host);
   };
 
   const enterMatch = async (settings, host) => {
@@ -317,30 +269,115 @@ async function boot() {
   };
 
   /**
-   * From an invite link into the match, with nothing to press. The host is very
-   * often not there yet, because they are still in the app they sent it from, so
-   * this keeps looking until they are or you say stop.
+   * What the room screen says while nothing has happened yet. Called once a
+   * second, because the honest answer changes: no relay reached means nobody can
+   * find anybody, and that must not look like a friend who is merely late.
+   * @returns {(() => void) & {now: () => void}} stop, and `.now()` to say it again at once
    */
-  const joinScreen = new JoinScreen(joinRoot);
-  const joinByLink = async (room, firstLine = 'Finding the match…') => {
+  const watchRoom = (rooms, describe) => {
+    const began = performance.now();
+    const tick = () => describe((performance.now() - began) / 1000, rooms.relayHealth());
+    const timer = setInterval(tick, 1000);
+    tick();
+    return Object.assign(() => clearInterval(timer), { now: tick });
+  };
+  const UNREACHABLE = 'This device cannot reach the servers that introduce players to each other. '
+    + 'Check the connection; a VPN, ad blocker or school or work network can block them.';
+  const WONT_PAIR = 'your two networks will not connect to each other directly. '
+    + 'Get both devices on the same Wi-Fi, or have one switch between Wi-Fi and mobile data.';
+
+  /**
+   * Hosting: open the room and wait in it. Friends arrive as they open the link,
+   * and the match starts when the host says so. Anyone later goes straight in.
+   */
+  const openRoom = (chosen, room, rooms) => {
+    // "Waiting for You to start" reads badly on somebody else's screen.
+    const settings = { ...chosen, playerName: menu.state.name.trim() ? chosen.playerName : 'Host' };
+    const lobby = new HostLobby({ hostName: settings.playerName });
+    let trouble = false;
+    session = rooms.hostRoom(room, lobby, { onTrouble: () => { trouble = true; } });
+
+    menu.hide();
+    roomScreen.show({ room, hosting: true, inviteUrl: menu.inviteUrl() });
+    const draw = (roster) => roomScreen.setPlayers(roster.map((r) => ({ name: r.name, host: r.local, you: r.local })));
+    draw(lobby.roster());
+    lobby.onRosterChange = (roster) => { if (!lobby.started) { draw(roster); stopWatching.now(); } };
+
+    const stopWatching = watchRoom(rooms, (seconds, relays) => {
+      const guests = lobby.roster().length - 1;
+      if (guests) {
+        roomScreen.setStatus(`${guests === 1 ? 'Your friend is' : `${guests} friends are`} in. Start when everyone is here.`);
+      } else if (!relays.open && seconds > 8) {
+        roomScreen.setStatus(`Nobody can find this room yet. ${UNREACHABLE}`, true);
+      } else if (trouble) {
+        roomScreen.setStatus(`Somebody found the room, but ${WONT_PAIR}`, true);
+      } else if (!relays.open) {
+        roomScreen.setStatus('Opening the room…');
+      } else {
+        roomScreen.setStatus('The room is open. Send the link, and keep this page on screen while friends arrive.');
+      }
+    });
+
+    roomScreen.onCancel = () => {
+      stopWatching();
+      lobby.close();
+      leaveRoom();
+      roomScreen.hide();
+      menu.show('lobby');
+    };
+    roomScreen.onStart = async () => {
+      stopWatching();
+      roomScreen.hide();
+      const host = new PeerHost({ content, ...settings });
+      lobby.start(host);
+      await enterMatch(settings, host);
+    };
+  };
+
+  /**
+   * From an invite link, or the Join button, into the room and then the match,
+   * with nothing more to press. The host is very often not there yet, because
+   * they are still in the app they sent the link from, so this stays in the room
+   * until they are, or you say stop.
+   */
+  // Leaving a room takes a moment, and joining it again before that is done
+  // gets you the room you are on your way out of.
+  let leaving = Promise.resolve();
+  const joinRoomAsGuest = async (room, firstLine = 'Finding the room…') => {
     if (connecting) return;
     connecting = true;
     const cancel = new AbortController();
-    joinScreen.onCancel = () => {
+    let pending = null; // talking to a host who has not started yet
+    roomScreen.onCancel = () => {
       cancel.abort();
-      joinScreen.hide();
+      pending?.close();
+      roomScreen.hide();
       menu.show('lobby');
     };
     menu.hide();
-    joinScreen.show(room);
-    joinScreen.setStatus(firstLine);
+    roomScreen.show({ room });
+    roomScreen.setStatus(firstLine);
     let remote = null;
+    let stopWatching = () => {};
     try {
-      const { joinHostedRoom } = await loadRooms();
-      for (let tries = 1; !remote && !cancel.signal.aborted; tries++) {
+      const rooms = await loadRooms();
+      while (!remote && !cancel.signal.aborted) {
+        let trouble = false;
+        stopWatching = watchRoom(rooms, (seconds, relays) => {
+          if (seconds < 3) return; // leave the first line up long enough to read
+          if (!relays.open && seconds > 8) roomScreen.setStatus(UNREACHABLE, true);
+          else if (trouble) roomScreen.setStatus(`Found your friend, but ${WONT_PAIR}`, true);
+          else if (seconds < 12) roomScreen.setStatus('Looking for the room…');
+          else {
+            roomScreen.setStatus('Nobody has opened this room yet. You will be let in the moment your friend does. '
+              + 'They need the game open on their screen.');
+          }
+        });
         try {
-          session = await joinHostedRoom(room, { timeoutMs: 20000, signal: cancel.signal });
-          joinScreen.setStatus('Found them. Getting you in…');
+          await leaving;
+          session = await rooms.joinHostedRoom(room, { signal: cancel.signal, onTrouble: () => { trouble = true; } });
+          stopWatching();
+          roomScreen.setStatus('Found them. Getting you in…');
           const settings = menu.settings();
           const next = new RemoteHost({
             content,
@@ -349,29 +386,43 @@ async function boot() {
             face: settings.face,
             skinId: settings.skinId,
           });
-          await next.join(8000);
+          next.onRoom = (players) => {
+            roomScreen.setTitle('YOU ARE IN THE ROOM');
+            roomScreen.setPlayers(players);
+            const host = players.find((p) => p.host)?.name ?? 'the host';
+            roomScreen.setStatus(`Waiting for ${host} to start the fight.`);
+          };
+          pending = next;
+          await next.join(10000);
           remote = next;
         } catch (error) {
-          await session?.close();
+          stopWatching();
+          pending = null;
+          leaving = Promise.resolve(session?.close()).catch(() => {});
           session = null;
+          // Not waited for: they may press Join again before we are out.
           if (cancel.signal.aborted) return;
+          await leaving;
           if (/full|protocol|does not have/.test(error.message)) {
-            joinScreen.setStatus(`Could not join: ${error.message}.`, true);
+            const stale = /protocol/.test(error.message)
+              ? ' One of you has an old copy of the game open: both reload the page and try again.' : '';
+            roomScreen.setStatus(`Could not join: ${error.message}.${stale}`, true);
             return;
           }
-          joinScreen.setStatus(tries < 3
-            ? 'Your friend is not in the game yet. You will go in as soon as they are.'
-            : 'Still looking. Ask them to press Host and keep the game open on their screen. If they already are, try both being on the same Wi-Fi.');
+          roomScreen.setTitle('JOINING YOUR FRIEND');
+          roomScreen.setPlayers([]);
+          roomScreen.setStatus('Lost the room. Looking for it again…');
         }
       }
       if (cancel.signal.aborted) { leaveRoom(); return; }
     } catch {
       // The networking file is gone: this page is older than the last deploy.
       if (new URLSearchParams(location.search).has('v')) {
-        joinScreen.setStatus('Could not download the multiplayer part of the game. Check your connection and reload.', true);
+        roomScreen.setStatus('Could not download the multiplayer part of the game. Check your connection and reload.', true);
       } else reloadUpdated('join', room);
       return;
     } finally {
+      stopWatching();
       connecting = false;
     }
     // If the host goes away, so does the match: look for them again.
@@ -379,9 +430,9 @@ async function boot() {
       if (game.host !== remote) return;
       game.stop();
       leaveRoom();
-      joinByLink(room, 'The host left the match. Looking for them again…');
+      joinRoomAsGuest(room, 'The host left the match. Looking for them again…');
     };
-    joinScreen.hide();
+    roomScreen.hide();
     await enterMatch(menu.settings(), remote);
     if (remote.closed) remote.onClosed(); // while it was loading
   };
@@ -410,7 +461,7 @@ async function boot() {
   progress.finish();
 
   if (invited) {
-    joinByLink(invited);
+    joinRoomAsGuest(invited);
   } else if (reopened) {
     menu.show('lobby');
   } else {

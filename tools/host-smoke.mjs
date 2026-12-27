@@ -56,8 +56,21 @@ try {
       await page.screenshot({ path: `${OUT}/6-updated.png` });
       await page.tap('#m-start');
     }
+    // Hosting opens the room first: the link to send, and the button that starts it.
+    const opened = await page.waitForSelector('.room-start', { timeout: 15000 }).then(() => true, () => false);
+    check(opened, `hosting opens the room${stale ? ' after an update' : ''}`);
+    check(await page.evaluate(() => !window.game.running), 'nothing starts until the host says so');
+    await page.tap('.room-share');
+    check((await page.evaluate(() => window.__shared?.text ?? '')).endsWith(`?join=${room}`), 'the link can be sent from the room');
+    await page.evaluate(() => { window.__shared = null; });
+    await page.screenshot({ path: `${OUT}/9-room.png` });
+    check(await page.evaluate(() => {
+      const box = document.querySelector('.room-start').getBoundingClientRect();
+      return box.top >= 0 && box.bottom <= innerHeight || document.querySelector('#join').scrollHeight > innerHeight;
+    }), 'the start button can be reached on a phone held sideways');
+    await page.tap('.room-start');
     const started = await page.waitForFunction(() => window.game?.running, null, { timeout: 15000 }).then(() => true, () => false);
-    check(started, `hosting starts the fight${stale ? ' after an update' : ''}`);
+    check(started, `starting from the room starts the fight${stale ? ' after an update' : ''}`);
     await page.tap('.t-invite');
     check((await page.evaluate(() => window.__shared?.text ?? '')).endsWith(`?join=${room}`), 'the link can be sent from inside the match');
     await page.screenshot({ path: `${OUT}/10-hosting.png` });
