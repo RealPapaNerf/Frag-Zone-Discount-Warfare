@@ -46,13 +46,30 @@ export function turnConfig() {
   }
 }
 
-/** Your own introduction relays in place of the public ones: a JSON list of wss:// urls. */
+/**
+ * The relays that introduce players. Named here rather than left to Trystero,
+ * whose own list is picked five at a time by app id and had gone bad for ours:
+ * four of the five no longer answered and the fifth would not carry a join, so
+ * nobody could find anybody. Each of these carried a whole join, two browsers
+ * into one room, on its own (MP_RELAYS=wss://… npm run smoke:mp). All are used
+ * at once, so the game survives losing most of them, and when they do rot the
+ * room screen says so and `MP_RELAYS=public npm run smoke:mp` shows it.
+ */
+const RELAYS = [
+  'wss://nos.lol',
+  'wss://relay.primal.net',
+  'wss://nostr.mom',
+  'wss://relay.snort.social',
+  'wss://offchain.pub',
+];
+
+/** Your own relays in place of those: a JSON list of wss:// urls in localStorage. */
 function relayUrls() {
   try {
     const list = JSON.parse(localStorage.getItem(RELAYS_KEY) ?? 'null');
-    return Array.isArray(list) && list.length ? list.map(String) : undefined;
+    return Array.isArray(list) && list.length ? list.map(String) : RELAYS;
   } catch {
-    return undefined;
+    return RELAYS;
   }
 }
 
@@ -117,7 +134,7 @@ function connect(roomName, onTrouble = () => {}) {
     {
       appId: APP_ID,
       ...(turn ? { turnConfig: turn } : {}),
-      ...(urls ? { relayConfig: { urls, redundancy: urls.length } } : {}),
+      relayConfig: { urls, redundancy: urls.length },
     },
     `fz-${roomName}`,
     {
